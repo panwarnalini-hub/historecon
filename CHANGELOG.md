@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Add optional AVEVA PI investigation profile with ranked, evidence-labelled troubleshooting hypotheses and caller-supplied tag context. Detection remains unchanged.
+- Rank PI point, AF mapping, acquisition, access and process investigation hypotheses using supplied context.
+- Add synthetic integration examples and tests for optional enrichment, evidence boundaries and compatibility.
+- Validate installed package versions dynamically in CI.
+
+Limitations: the PI profile is a rule-based investigation playbook, not a live PI integration or confirmed root-cause engine; validation against live PI environments remains outstanding.
 
 
-## 0.2.0 (planned)
+## 0.2.0
 
 Initial public beta.
 
