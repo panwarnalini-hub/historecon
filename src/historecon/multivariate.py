@@ -121,6 +121,22 @@ def analyze_multivariate(current, historical, config, settings):
                 entry["status"] = "NONFINITE_STANDARDIZED_VALUES"
                 continue
             entry["status"] = "SCREENED"
+            # Tree scores saturate outside observed split ranges. Report marginal
+            # reference-range excursions separately; do not mislabel them as
+            # Isolation Forest scores or change the calibrated threshold.
+            low, high = ref.min(axis=0), ref.max(axis=0)
+            outside = (cur < low) | (cur > high)
+            range_flags = outside.any(axis=1).astype(float)
+            entry["reference_range_exceedance_count"] = int(range_flags.sum())
+            for indices in _incidents(samples, range_flags, 0.5, settings):
+                affected = [tag for j, tag in enumerate(tags) if outside[indices, j].any()]
+                findings.append(_find("MULTIVARIATE_REFERENCE_RANGE_EXCURSION", tags,
+                    samples[indices[0]][0], samples[indices[-1]][0], context,
+                    {"sample_count": len(indices), "outside_reference_tags": affected,
+                     "reference_ranges": {tag: [float(low[j]), float(high[j])]
+                                          for j, tag in enumerate(tags)},
+                     "reference_count": len(reference)},
+                    "Check whether these measurements represent a new operating regime or a measurement issue; historical ranges are not engineering limits."))
             methods = []
             if "pca" in settings.methods:
                 # Keep at least one residual dimension, even for weakly correlated features.
