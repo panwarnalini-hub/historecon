@@ -26,3 +26,27 @@ def test_label_exclusion():
     for metric in result["metrics"].values():
         assert metric["labelled_samples"]==4
         assert sum(metric[k] for k in ("tp","fp","fn","tn"))==4
+
+
+def test_calibrated_range_and_dynamic_pca():
+    np=pytest.importorskip("numpy")
+    pytest.importorskip("sklearn")
+    rng=np.random.default_rng(120)
+    ref=rng.normal(size=(300,3))
+    cur=rng.normal(size=(40,3))
+    cur[15:30]+=20
+    result=_screen(ref,cur,["a","b","c"],180,set(range(15,30)),dynamic=True)
+    group=result["eligibility"]["groups"][0]
+    assert group["range_calibration"]["mode"]=="calibrated"
+    assert group["methods"]["dynamic_pca"]["status"]=="SCREENED"
+    assert result["metrics"]["MULTIVARIATE_REFERENCE_RANGE_EXCURSION"]["tp"]==15
+    assert "DYNAMIC_PCA_ANOMALY" in result["metrics"]
+
+
+def test_multivariate_new_options_validate():
+    from historecon import MultivariateConfig
+    assert MultivariateConfig().range_mode=="observed"
+    with pytest.raises(ValueError):
+        MultivariateConfig(range_mode="invalid")
+    with pytest.raises(ValueError):
+        MultivariateConfig(methods=("dynamic_pca",))
