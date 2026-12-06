@@ -71,6 +71,9 @@ class DiagnosticConfig:
     baseline_regression_z_threshold: float = 3.5
     baseline_regression_min_deviation: float = 0.0
     baseline_regression_zero_spread_tolerance: float = 0.0
+    baseline_regression_nonlinear_improvement: float = 0.15
+    baseline_regression_min_r_squared: float = 0.5
+    baseline_regression_variance_ratio_threshold: float = 3.0
     range_violation_severity: str = "high"
 
     def __post_init__(self):
@@ -104,3 +107,9 @@ class DiagnosticConfig:
             raise ValueError("baseline_regression_z_threshold must be positive")
         if self.baseline_regression_min_deviation < 0 or self.baseline_regression_zero_spread_tolerance < 0:
             raise ValueError("regression deviation tolerances cannot be negative")
+        if not 0 <= self.baseline_regression_nonlinear_improvement < 1:
+            raise ValueError("baseline_regression_nonlinear_improvement must be in [0, 1)")
+        if not -1 <= self.baseline_regression_min_r_squared <= 1:
+            raise ValueError("baseline_regression_min_r_squared must be in [-1, 1]")
+        if self.baseline_regression_variance_ratio_threshold <= 1:
+            raise ValueError("baseline_regression_variance_ratio_threshold must be greater than 1")
