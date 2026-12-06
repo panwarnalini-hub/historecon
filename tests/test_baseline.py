@@ -449,3 +449,85 @@ def test_regression_interval_reports_insufficient_calibration_when_sample_too_sm
     validation = report.summary["regression_model_validation"][0]
     assert validation["prediction_interval_status"] == "INSUFFICIENT_CALIBRATION"
     assert not validation["current_prediction_intervals"][0]["interval_radius"]
+
+
+def test_regression_model_reliability_status_trustworthy():
+    historical = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(i),
+        "value": 10.0 + 2.0 * i + (0.15 if i % 2 else -0.15),
+        "status": "Good", "operating_load": float(i),
+    } for i in range(80)]
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(100 + i),
+        "value": 10.0 + 2.0 * (40 + i) + (0.15 if i % 2 else -0.15),
+        "status": "Good", "operating_load": float(40 + i),
+    } for i in range(6)]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_shift_min_points=5,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    assert report.summary["regression_model_validation"][0]["model_reliability_status"] == "TRUSTWORTHY"
+
+
+def test_regression_model_reliability_status_distribution_shift_suspected():
+    historical = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(i),
+        "value": 10.0 + 2.0 * i + (0.15 if i % 2 else -0.15),
+        "status": "Good", "operating_load": float(i),
+    } for i in range(80)]
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(100 + i),
+        "value": 10.0 + 2.0 * (40 + i) + 20.0,
+        "status": "Good", "operating_load": float(40 + i),
+    } for i in range(6)]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_shift_min_points=5,
+        baseline_regression_shift_z_threshold=3.5,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    validation = report.summary["regression_model_validation"][0]
+    assert validation["model_reliability_status"] == "DISTRIBUTION_SHIFT_SUSPECTED"
+    assert validation["distribution_shift_assessment"]["suspected"] is True
+
+
+def test_regression_model_reliability_status_weak_fit():
+    historical = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(i),
+        "value": float((i % 4) * 10),
+        "status": "Good", "operating_load": float(i),
+    } for i in range(100)]
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(120 + i),
+        "value": float(((80 + i) % 4) * 10),
+        "status": "Good", "operating_load": float(80 + i),
+    } for i in range(6)]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_min_r_squared=0.5,
+        baseline_regression_shift_min_points=20,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    assert report.summary["regression_model_validation"][0]["model_reliability_status"] == "WEAK_FIT"
+
+
+def test_regression_insufficient_calibration_sets_reliability_status():
+    historical = [{
+        "tag": "TEMP", "timestamp": moment(i), "value": 10.0 + i,
+        "status": "Good", "operating_load": float(i),
+    } for i in range(30)]
+    current = [{
+        "tag": "TEMP", "timestamp": moment(40), "value": 30.0,
+        "status": "Good", "operating_load": 20.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=20,
+        baseline_regression_interval_min_points=20,
+        baseline_regression_prediction_interval_coverage=0.95,
+    )).analyze(current, baseline_data=historical)
+    assert report.summary["regression_model_validation"][0]["model_reliability_status"] == "INSUFFICIENT_CALIBRATION"
