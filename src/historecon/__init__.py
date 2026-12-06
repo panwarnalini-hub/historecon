@@ -12,6 +12,7 @@ from .dashboard import DashboardConfig, render_dashboard
 from .settings import HistoreconSettings
 from .observability import JsonLogFormatter, WorkerMetrics, configure_logging
 from .postgres_store import PostgresEventStore
+from .intelligence import AvevaPIProfile, TagContext, InvestigationHypothesis, InvestigationProfile
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -33,6 +34,10 @@ __all__ = [
     "PostgresEventStore",
     "DashboardConfig",
     "render_dashboard",
+    "AvevaPIProfile",
+    "TagContext",
+    "InvestigationHypothesis",
+    "InvestigationProfile",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",

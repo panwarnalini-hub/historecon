@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -61,6 +61,15 @@ class DiagnosticEngine:
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
         findings.sort(key=lambda f: (f.first_observed, f.diagnostic_type, f.affected_tags))
+        intelligence_summary = {}
+        if investigation_profile is not None:
+            from .intelligence import enrich_findings
+            enriched = enrich_findings(findings, observations, self.config,
+                                       investigation_profile, tag_context)
+            intelligence_summary = {"source_intelligence": {"profile": investigation_profile.name,
+                                                             "findings_enriched": enriched}}
+        elif tag_context is not None:
+            raise ValueError("tag_context requires an investigation_profile")
         counts = defaultdict(int)
         for finding in findings:
             counts[finding.diagnostic_type] += 1
@@ -74,6 +83,7 @@ class DiagnosticEngine:
                 "baseline_observations": len(baseline_observations),
                 "baseline_tags": len({row.tag for row in baseline_observations}),
                 "regression_model_validation": regression_validations,
+                **intelligence_summary,
             },
         )
 

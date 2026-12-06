@@ -83,6 +83,13 @@ for finding in report.findings:
 
 These are synthetic examples. For a real analysis, supply representative historical observations independently of the current diagnostic window, with consistent units and operating context.
 
+## Source-aware investigation guidance
+
+The development branch adds optional investigation profiles. The AVEVA PI profile
+enriches existing findings with ranked troubleshooting hypotheses; it does not
+connect to PI or change the detection results. See [source-aware intelligence](docs/source-intelligence.md)
+for examples and limitations.
+
 ## Input schema
 
 Each observation is a mapping or record with:
