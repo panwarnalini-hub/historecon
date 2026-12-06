@@ -205,7 +205,38 @@ Each snapshot records:
 - Prediction-interval target coverage and calibration status.
 - Empirical interval coverage and mean interval width calculated from current observations for which an interval and observed value are both available.
 
-Empirical coverage is measured on the current analysis window, not on the walk-forward calibration sample. It is descriptive and can be noisy for small windows; it is not a guarantee of future coverage. Missing interval evidence remains `None`, not zero. Monitoring does not yet implement alerting, retention policies, concurrency-safe multi-writer storage, automatic drift remediation or retraining. For concurrent or distributed deployments, provide an external persistence/coordination layer rather than sharing a local JSONL file between writers.
+Empirical coverage is measured on the current analysis window, not on the walk-forward calibration sample. It is descriptive and can be noisy for small windows; it is not a guarantee of future coverage. Missing interval evidence remains `None`, not zero. Persistent alert lifecycle is available through a separate append-only event log. Configure the alert path and the number of consecutive distinct runs required to open a distribution-shift alert:
+
+```python
+monitor = ModelMonitor(
+    "monitoring/model-history.jsonl",
+    alert_path="monitoring/model-alert-events.jsonl",
+    distribution_shift_runs=3,
+)
+
+# Call after each analysis report has been recorded.
+monitor.record(report, run_id="daily-2026-12-06")
+
+for alert in monitor.alerts(status="OPEN"):
+    print(alert["alert_id"], alert["tag"], alert["rule"])
+
+# Acknowledge without deleting the alert or its event history.
+monitor.acknowledge_alert(
+    alert_id,
+    acknowledged_by="on-call-engineer",
+    note="Investigating process change",
+)
+
+# Current state and complete lifecycle history:
+monitor.alerts()
+monitor.alert_events(alert_id=alert_id)
+```
+
+The initial rule opens one `PERSISTENT_DISTRIBUTION_SHIFT` alert per tag/operating-mode model after the configured number of consecutive distinct run IDs report `DISTRIBUTION_SHIFT_SUSPECTED`. Repeated evaluations of the same run ID do not advance the streak. An alert remains open until a subsequent recorded run for that model leaves the suspected-shift state; it then transitions to `RECOVERED`. Acknowledgement changes `OPEN` to `ACKNOWLEDGED` but does not suppress recovery tracking. A new shift after recovery opens a new alert episode.
+
+The alert event log stores `OPENED`, `ACKNOWLEDGED` and `RECOVERED` events, while `alerts()` exposes the latest state. Acknowledgement returns `None` for unknown, recovered or already acknowledged alert IDs. Persistence is opt-in. This layer records alert events; it does not send email, SMS, webhooks or pager notifications. Integrate those delivery mechanisms downstream using the event log.
+
+Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
 
 ### Model Health Dashboard
 
