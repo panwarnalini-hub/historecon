@@ -1,74 +1,130 @@
-"""Notification adapters for Historecon alert lifecycle events.
+"""Vendor-neutral notification adapters and retry delivery for Historecon."""
 
-Delivery is intentionally separate from detection and alert-state persistence.
-"""
-
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
-
-
-class WebhookAdapter:
-    """POST alert events as JSON to an HTTP(S) endpoint."""
-
-    def __init__(self, url, headers=None, timeout=10):
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError("Webhook URL must be an absolute HTTP or HTTPS URL")
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
-        self.url = url
-        self.headers = dict(headers or {})
-        self.timeout = float(timeout)
-
-    def send(self, event):
-        """Send one event; return response metadata or raise on delivery failure."""
-        payload = json.dumps(event, sort_keys=True, allow_nan=False).encode("utf-8")
-        headers = dict(self.headers)
-        headers.setdefault("Content-Type", "application/json")
-        headers.setdefault("Accept", "application/json")
-        headers["Idempotency-Key"] = str(event["event_id"])
-        request = Request(self.url, data=payload, headers=headers, method="POST")
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                status = response.getcode()
-                if status < 200 or status >= 300:
-                    raise WebhookDeliveryError("Webhook returned HTTP {}".format(status))
-                return {"http_status": status}
-        except HTTPError as exc:
-            raise WebhookDeliveryError("Webhook returned HTTP {}".format(exc.code)) from exc
-        except URLError as exc:
-            raise WebhookDeliveryError("Webhook transport failed: {}".format(exc.reason)) from exc
 
 
 class WebhookDeliveryError(RuntimeError):
     """Raised when a webhook cannot accept an event."""
 
 
+class WebhookAdapter:
+    """POST the original alert event as JSON to an HTTP(S) endpoint."""
+
+    name = "webhook"
+
+    def __init__(self, url, headers=None, timeout=10):
+        _validate_url_timeout(url, timeout)
+        self.url = url
+        self.headers = dict(headers or {})
+        self.timeout = float(timeout)
+
+    def send(self, event):
+        return _post_json(self.url, event, self.headers, self.timeout, event["event_id"])
+
+
+class SlackWebhookAdapter:
+    """Send Historecon alert events to a Slack incoming webhook."""
+
+    name = "slack"
+
+    def __init__(self, url, timeout=10, username="Historecon"):
+        _validate_url_timeout(url, timeout)
+        self.url = url
+        self.timeout = float(timeout)
+        self.username = username
+
+    def send(self, event):
+        details = event.get("details") or {}
+        text = (
+            "*Historecon · {}*\nTag: {}\nMode: {}\nRule: {}\nEvent: {}"
+        ).format(
+            _safe_text(event.get("event_type")),
+            _safe_text(event.get("tag")),
+            _safe_text(event.get("operating_mode_key") or "Not specified"),
+            _safe_text(details.get("rule") or event.get("event_type")),
+            _safe_text(event.get("event_id")),
+        )
+        payload = {
+            "username": self.username,
+            "text": text,
+            "blocks": [
+                {"type": "header", "text": {"type": "plain_text", "text": "Historecon · {}".format(event.get("event_type", "Alert"))}},
+                {"type": "section", "fields": [
+                    {"type": "mrkdwn", "text": "*Tag*\n{}".format(_safe_text(event.get("tag")))},
+                    {"type": "mrkdwn", "text": "*Mode*\n{}".format(_safe_text(event.get("operating_mode_key") or "Not specified"))},
+                    {"type": "mrkdwn", "text": "*Rule*\n{}".format(_safe_text(details.get("rule") or "—"))},
+                    {"type": "mrkdwn", "text": "*Event ID*\n{}".format(_safe_text(event.get("event_id")))},
+                ]},
+            ],
+        }
+        return _post_json(self.url, payload, {}, self.timeout, event["event_id"])
+
+
+class TeamsWebhookAdapter:
+    """Send Historecon alert events as Microsoft Teams Adaptive Card messages."""
+
+    name = "microsoft-teams"
+
+    def __init__(self, url, timeout=10):
+        _validate_url_timeout(url, timeout)
+        self.url = url
+        self.timeout = float(timeout)
+
+    def send(self, event):
+        details = event.get("details") or {}
+        facts = [
+            {"title": "Tag", "value": _safe_text(event.get("tag"))},
+            {"title": "Operating mode", "value": _safe_text(event.get("operating_mode_key") or "Not specified")},
+            {"title": "Rule", "value": _safe_text(details.get("rule") or event.get("event_type"))},
+            {"title": "Event ID", "value": _safe_text(event.get("event_id"))},
+            {"title": "Occurred at", "value": _safe_text(event.get("occurred_at"))},
+        ]
+        payload = {
+            "type": "message",
+            "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "contentUrl": None,
+                "content": {
+                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                    "type": "AdaptiveCard",
+                    "version": "1.4",
+                    "body": [
+                        {"type": "TextBlock", "text": "Historecon · {}".format(event.get("event_type", "Alert")), "weight": "Bolder", "size": "Medium"},
+                        {"type": "FactSet", "facts": facts},
+                    ],
+                },
+            }],
+        }
+        return _post_json(self.url, payload, {}, self.timeout, event["event_id"])
+
+
 class NotificationDispatcher:
-    """Deliver alert events through adapters with persistent deduplication.
+    """Deliver events with persistent deduplication and exponential retry delay."""
 
-    Successful event/adapter pairs are never sent again. Failed deliveries are
-    eligible for retry on a later dispatch call. Delivery is at-least-once:
-    receivers should honour the Idempotency-Key header for crash-safe dedupe.
-    """
-
-    def __init__(self, adapters, delivery_path=None):
+    def __init__(self, adapters, delivery_path=None, base_retry_seconds=30,
+                 max_retry_seconds=3600, max_attempts=None):
         self.adapters = list(adapters)
         if not self.adapters:
             raise ValueError("At least one notification adapter is required")
+        if base_retry_seconds <= 0 or max_retry_seconds < base_retry_seconds:
+            raise ValueError("Retry delays must be positive and max >= base")
+        if max_attempts is not None and max_attempts < 1:
+            raise ValueError("max_attempts must be >= 1 or None")
         self.delivery_path = os.fspath(delivery_path) if delivery_path is not None else None
+        self.base_retry_seconds = float(base_retry_seconds)
+        self.max_retry_seconds = float(max_retry_seconds)
+        self.max_attempts = max_attempts
         self._deliveries = self._load_deliveries()
 
-    def dispatch(self, events):
-        """Attempt delivery of each new event to each configured adapter.
-
-        Returns one result per attempted event/adapter pair. Adapter identity is
-        its stable name attribute when present, otherwise its class name.
-        """
+    def dispatch(self, events, now=None):
+        """Attempt due event/adapter pairs; successful pairs are never resent."""
+        current_time = _as_datetime(now)
         results = []
         for event in events:
             event_id = event.get("event_id")
@@ -78,29 +134,31 @@ class NotificationDispatcher:
                 adapter_name = getattr(adapter, "name", adapter.__class__.__name__)
                 delivery_key = "{}|{}|{}".format(event_id, adapter_name, index)
                 previous = self._deliveries.get(delivery_key)
-                if previous and previous.get("status") == "DELIVERED":
+                if previous and previous.get("status") in ("DELIVERED", "GAVE_UP"):
                     continue
+                if previous and previous.get("next_attempt_at"):
+                    if _parse_time(previous["next_attempt_at"]) > current_time:
+                        continue
                 attempt = (previous or {}).get("attempts", 0) + 1
                 try:
                     metadata = adapter.send(dict(event))
                     result = {
-                        "delivery_key": delivery_key,
-                        "event_id": event_id,
-                        "adapter": adapter_name,
-                        "status": "DELIVERED",
-                        "attempts": attempt,
-                        "delivered_at": _now(),
-                        "metadata": metadata or {},
-                        "error": None,
+                        "delivery_key": delivery_key, "event_id": event_id,
+                        "adapter": adapter_name, "status": "DELIVERED",
+                        "attempts": attempt, "delivered_at": current_time.isoformat(),
+                        "next_attempt_at": None, "metadata": metadata or {}, "error": None,
                     }
                 except Exception as exc:
+                    gave_up = self.max_attempts is not None and attempt >= self.max_attempts
+                    delay = min(self.base_retry_seconds * (2 ** (attempt - 1)), self.max_retry_seconds)
                     result = {
-                        "delivery_key": delivery_key,
-                        "event_id": event_id,
+                        "delivery_key": delivery_key, "event_id": event_id,
                         "adapter": adapter_name,
-                        "status": "FAILED",
-                        "attempts": attempt,
-                        "delivered_at": None,
+                        "status": "GAVE_UP" if gave_up else "FAILED",
+                        "attempts": attempt, "delivered_at": None,
+                        "next_attempt_at": None if gave_up else (
+                            current_time + timedelta(seconds=delay)
+                        ).isoformat(),
                         "metadata": {},
                         "error": "{}: {}".format(exc.__class__.__name__, exc),
                     }
@@ -110,7 +168,6 @@ class NotificationDispatcher:
         return results
 
     def deliveries(self, status=None):
-        """Return latest delivery state for each event/adapter pair."""
         values = list(self._deliveries.values())
         if status is not None:
             values = [item for item in values if item.get("status") == status]
@@ -142,5 +199,74 @@ class NotificationDispatcher:
             stream.write(json.dumps(result, sort_keys=True, allow_nan=False) + "\n")
 
 
-def _now():
-    return datetime.now(timezone.utc).isoformat()
+class NotificationRetryWorker:
+    """Poll an event source and retry due notifications."""
+
+    def __init__(self, dispatcher, event_source, poll_interval_seconds=30):
+        if poll_interval_seconds <= 0:
+            raise ValueError("poll_interval_seconds must be positive")
+        if not callable(event_source):
+            raise TypeError("event_source must be callable")
+        self.dispatcher = dispatcher
+        self.event_source = event_source
+        self.poll_interval_seconds = float(poll_interval_seconds)
+
+    def run_once(self, now=None):
+        """Fetch current events and dispatch those whose retry time has arrived."""
+        return self.dispatcher.dispatch(self.event_source(), now=now)
+
+    def run_forever(self, stop_event=None):
+        """Poll until an optional threading.Event-like stop signal is set."""
+        while stop_event is None or not stop_event.is_set():
+            self.run_once()
+            if stop_event is None:
+                time.sleep(self.poll_interval_seconds)
+            elif stop_event.wait(self.poll_interval_seconds):
+                break
+
+
+def _post_json(url, payload, headers, timeout, event_id):
+    body = json.dumps(payload, sort_keys=True, allow_nan=False).encode("utf-8")
+    request_headers = dict(headers)
+    request_headers.setdefault("Content-Type", "application/json")
+    request_headers.setdefault("Accept", "application/json")
+    request_headers["Idempotency-Key"] = str(event_id)
+    request = Request(url, data=body, headers=request_headers, method="POST")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            status = response.getcode()
+            if status < 200 or status >= 300:
+                raise WebhookDeliveryError("Webhook returned HTTP {}".format(status))
+            return {"http_status": status}
+    except HTTPError as exc:
+        raise WebhookDeliveryError("Webhook returned HTTP {}".format(exc.code)) from exc
+    except URLError as exc:
+        raise WebhookDeliveryError("Webhook transport failed: {}".format(exc.reason)) from exc
+
+
+def _validate_url_timeout(url, timeout):
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Webhook URL must be an absolute HTTP or HTTPS URL")
+    if timeout <= 0:
+        raise ValueError("timeout must be positive")
+
+
+def _safe_text(value):
+    return str(value if value is not None else "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _as_datetime(value):
+    if value is None:
+        return datetime.now(timezone.utc)
+    if isinstance(value, str):
+        value = _parse_time(value)
+    if not isinstance(value, datetime):
+        raise TypeError("now must be a datetime, ISO-8601 string, or None")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _parse_time(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
