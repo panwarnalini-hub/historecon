@@ -283,8 +283,10 @@ def test_regression_baseline_excludes_bad_and_interpolated_history():
         baseline_regression_min_points=8,
         baseline_load_band_width=None,
     )).analyze(current, baseline_data=historical)
-    finding = next(f for f in report.findings if f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION")
-    assert finding.evidence["baseline_point_count"] == 8
+    validation = report.summary["regression_model_validation"][0]
+    assert validation["validation_status"] == "INSUFFICIENT_TIME_HOLDOUT"
+    assert validation["prediction_interval_status"] == "INSUFFICIENT_CALIBRATION"
+    assert not any(f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION" for f in report.findings)
 
 
 def test_regression_validation_selects_quadratic_when_holdout_improves():
