@@ -316,7 +316,7 @@ monitor.render_dashboard(
 
 The dashboard reports delivered, failed/retry-scheduled and exhausted deliveries. It is a snapshot of the dispatcher's current ledger, not a live view.
 
-Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, scheduled notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
+Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, scheduled notification delivery and automated remediation are not implemented. For concurrent notification delivery use the optional PostgreSQL store and its claim protocol; never share local JSONL files between writers.
 
 ### Model Health Dashboard
 
@@ -380,7 +380,7 @@ Confidence describes strength of the observed pattern, not certainty about root 
 
 ## Deployment boundary
 
-Use one active notification dispatcher per delivery ledger and one alert writer per event stream. PostgreSQL persistence is optional and does not currently implement distributed delivery claiming or transactional alert lifecycle deduplication. Use a supervisor and receiver-side idempotency; do not run competing workers against the same stream. See [deployment guide](docs/deployment.md).
+PostgreSQL-backed notification dispatchers coordinate competing workers through per-delivery transaction locks and fresh database state. Configure stable adapter IDs and use the database event source directly. Delivery remains at-least-once; use receiver-side idempotency. Alert lifecycle writes still require one writer per stream. Local JSONL persistence is single-process only. See [deployment guide](docs/deployment.md).
 
 ## Development
 
