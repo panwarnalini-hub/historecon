@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -75,6 +75,15 @@ class DiagnosticEngine:
             findings.extend(adaptive_findings)
             adaptive_summary = {"adaptive_statistics": eligibility}
 
+        contextual_summary = {}
+        if contextual is not None:
+            from .contextual import analyze_contextual
+            contextual_findings, eligibility = analyze_contextual(
+                observations, baseline_observations, self.config, contextual
+            )
+            findings.extend(contextual_findings)
+            contextual_summary = {"contextual_sensor_models": eligibility}
+
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
         findings.sort(key=lambda f: (f.first_observed, f.diagnostic_type, f.affected_tags))
@@ -103,6 +112,7 @@ class DiagnosticEngine:
                 **intelligence_summary,
                 **health_summary,
                 **adaptive_summary,
+                **contextual_summary,
             },
         )
 
@@ -197,7 +207,8 @@ class DiagnosticEngine:
             finding.diagnostic_type, ",".join(finding.affected_tags),
             finding.first_observed.isoformat(), finding.last_observed.isoformat(),
             str(finding.evidence.get("operating_mode_key", "")),
-            str(finding.evidence.get("operating_load_band_index", ""))
+            str(finding.evidence.get("operating_load_band_index", "")),
+            *([str(finding.evidence["target"])] if finding.diagnostic_type == "CONTEXTUAL_SENSOR_DEVIATION" else [])
         ])
         return sha256(key.encode("utf-8")).hexdigest()[:16]
 
