@@ -285,3 +285,67 @@ def test_regression_baseline_excludes_bad_and_interpolated_history():
     )).analyze(current, baseline_data=historical)
     finding = next(f for f in report.findings if f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION")
     assert finding.evidence["baseline_point_count"] == 8
+
+
+def test_regression_validation_selects_quadratic_when_holdout_improves():
+    historical = []
+    for i in range(100):
+        load = float(i)
+        value = 5.0 + 0.08 * load + 0.025 * load * load
+        historical.append({
+            "tag": "PUMP-POWER", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": load,
+        })
+    current = [{
+        "tag": "PUMP-POWER", "timestamp": moment(120), "value": 90.0,
+        "status": "Good", "operating_mode": "RUNNING", "operating_load": 50.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_nonlinear_improvement=0.10,
+        baseline_regression_min_r_squared=0.5,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    validation = report.summary["regression_model_validation"][0]
+    assert validation["selected_degree"] == 2
+    assert validation["nonlinearity_assessment"] == "QUADRATIC_IMPROVES_HOLDOUT"
+    assert validation["quadratic_holdout_rmse"] < validation["linear_holdout_rmse"]
+
+
+def test_regression_validation_is_reported_without_anomaly_findings():
+    historical = []
+    for i in range(60):
+        load = float(i)
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i),
+            "value": 10.0 + 2.0 * load + (0.02 if i % 2 else -0.02),
+            "status": "Good", "operating_load": load,
+        })
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(100), "value": 70.0,
+        "status": "Good", "operating_load": 30.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    assert report.summary["regression_model_validation"]
+    assert not any(f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION" for f in report.findings)
+
+
+def test_regression_validation_reports_insufficient_history():
+    historical = [{
+        "tag": "TEMP", "timestamp": moment(i), "value": float(i),
+        "status": "Good", "operating_load": float(i),
+    } for i in range(8)]
+    current = [{
+        "tag": "TEMP", "timestamp": moment(20), "value": 50.0,
+        "status": "Good", "operating_load": 5.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+    )).analyze(current, baseline_data=historical)
+    assert report.summary["regression_model_validation"][0]["validation_status"] == "INSUFFICIENT_HISTORY"
