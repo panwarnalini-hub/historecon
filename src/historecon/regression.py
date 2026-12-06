@@ -68,6 +68,7 @@ def regression_analysis(current, historical, config):
         load_min, load_max = min(x), max(x)
 
         deviations = []
+        interval_diagnostics = []
         for row in sorted(rows, key=lambda item: item.timestamp):
             load = float(row.operating_load)
             if load < load_min or load > load_max:
@@ -79,6 +80,14 @@ def regression_analysis(current, historical, config):
             interval_lower = predicted - interval_radius if interval_radius is not None else None
             interval_upper = predicted + interval_radius if interval_radius is not None else None
             outside_interval = (interval_radius is not None and (float(row.value) < interval_lower or float(row.value) > interval_upper))
+            interval_diagnostics.append({
+                "timestamp": row.timestamp.isoformat(),
+                "operating_load": load,
+                "predicted_value": predicted,
+                "interval_radius": interval_radius,
+                "lower": interval_lower,
+                "upper": interval_upper,
+            })
             if residual_scale > 0:
                 score = abs(centered_residual) / residual_scale
                 anomalous = (
@@ -98,6 +107,7 @@ def regression_analysis(current, historical, config):
             if anomalous:
                 deviations.append((row, predicted, residual, centered_residual, score, interval_lower, interval_upper, outside_interval))
 
+        validations[-1]["current_prediction_intervals"] = interval_diagnostics
         windows, active = [], []
         for item in deviations:
             if active and (item[0].timestamp - active[0][0][0].timestamp).total_seconds() > config.baseline_incident_gap_seconds:
