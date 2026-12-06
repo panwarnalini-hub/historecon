@@ -81,7 +81,7 @@ def regression_analysis(current, historical, config):
             predicted = _predict(model, load)
             residual = float(row.value) - predicted
             centered_residual = residual - residual_center
-            current_residuals.append(centered_residual)
+            current_residuals.append(residual)
             interval_radius = _conformal_radius(calibration_errors, load, config.baseline_regression_prediction_interval_coverage, config.baseline_regression_interval_min_points)
             interval_lower = predicted - interval_radius if interval_radius is not None else None
             interval_upper = predicted + interval_radius if interval_radius is not None else None
@@ -120,10 +120,15 @@ def regression_analysis(current, historical, config):
         calibration_scale, calibration_scale_method = _scale(calibration_residuals, calibration_center) if calibration_residuals else (0.0, "UNAVAILABLE")
         current_shift = False
         current_shift_score = None
-        if len(current_residuals) >= config.baseline_regression_shift_min_points and calibration_scale > 0:
-            current_shift_score = abs(median(current_residuals) - calibration_center) / calibration_scale
-            current_shift = current_shift_score >= config.baseline_regression_shift_z_threshold
-        if interval_radius is None:
+        if len(current_residuals) >= config.baseline_regression_shift_min_points:
+            shift_amount = abs(median(current_residuals) - calibration_center)
+            if calibration_scale > 0:
+                current_shift_score = shift_amount / calibration_scale
+                current_shift = current_shift_score >= config.baseline_regression_shift_z_threshold
+            else:
+                current_shift_score = None
+                current_shift = shift_amount >= max(config.baseline_regression_min_deviation, config.baseline_regression_zero_spread_tolerance) and shift_amount > 0
+        if not any(item["interval_radius"] is not None for item in interval_diagnostics):
             reliability = "INSUFFICIENT_CALIBRATION"
         elif current_shift:
             reliability = "DISTRIBUTION_SHIFT_SUSPECTED"
