@@ -140,8 +140,8 @@ class AvevaPIProfile:
                 "Compare the last known good recorded event with incident onset; retrieve earlier recorded history if unavailable.",
                 ("Earlier explicitly good recorded events available for %d of %d affected tags." % (known, len(tags)),),
                 15)
-        elif kind in ("POSSIBLE_FROZEN_SIGNAL", "INTERPOLATED_FLATLINE"):
-            if kind == "INTERPOLATED_FLATLINE":
+        elif kind in ("POSSIBLE_FROZEN_SIGNAL", "INTERPOLATED_FLATLINE", "ADAPTIVE_FLATLINE_CANDIDATE"):
+            if kind == "INTERPOLATED_FLATLINE" or not finding.evidence.get("recorded_values_only", True):
                 add("RECORDED_EVENT_CHECK", "PI_OR_INTEGRATION",
                     "Retrieve recorded events and verify sampling provenance before diagnosing a frozen sensor.", (), 90)
             stopped = any(c.process_running is False for c in metadata)
@@ -159,6 +159,11 @@ class AvevaPIProfile:
                 "Confirm engineering units, scaling, configured limits and actual operating conditions against the source.", (), 30)
             add("RECORDED_EVENT_CHECK", "PI_OR_INTEGRATION",
                 "Compare recorded PI events with interpolated values and upstream measurements.", (), 20)
+        elif kind == "CONTEXTUAL_SENSOR_DEVIATION":
+            add("MODEL_AND_PREDICTOR_VALIDITY", "DATA_ENGINEERING",
+                "Check predictor quality, operating context and calibration coverage before interpreting model residuals.", (), 50)
+            add("INDEPENDENT_MEASUREMENT", "INSTRUMENTATION",
+                "Compare the target with independent measurements and review process changes.", (), 30)
         elif "BASELINE" in kind or "REGRESSION" in kind:
             add("REFERENCE_VALIDITY", "DATA_ENGINEERING",
                 "Validate historical recorded data, operating modes, load units and model applicability before assigning a cause.", (), 30)

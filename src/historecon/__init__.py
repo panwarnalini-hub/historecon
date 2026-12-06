@@ -15,6 +15,7 @@ from .postgres_store import PostgresEventStore
 from .intelligence import AvevaPIProfile, TagContext, InvestigationHypothesis, InvestigationProfile
 from .sensor_health import SensorHealthConfig
 from .adaptive import AdaptiveConfig
+from .contextual import ContextualConfig
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "InvestigationProfile",
     "SensorHealthConfig",
     "AdaptiveConfig",
+    "ContextualConfig",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
