@@ -66,6 +66,11 @@ class DiagnosticConfig:
     baseline_zero_spread_tolerance: float = 0.0
     baseline_incident_gap_seconds: float = 300.0
     baseline_load_band_width: Optional[float] = 5.0
+    baseline_regression_enabled: bool = False
+    baseline_regression_min_points: int = 30
+    baseline_regression_z_threshold: float = 3.5
+    baseline_regression_min_deviation: float = 0.0
+    baseline_regression_zero_spread_tolerance: float = 0.0
     range_violation_severity: str = "high"
 
     def __post_init__(self):
@@ -93,3 +98,9 @@ class DiagnosticConfig:
             raise ValueError("baseline_incident_gap_seconds cannot be negative")
         if self.baseline_load_band_width is not None and self.baseline_load_band_width <= 0:
             raise ValueError("baseline_load_band_width must be positive or None")
+        if self.baseline_regression_min_points < 3:
+            raise ValueError("baseline_regression_min_points must be at least 3")
+        if self.baseline_regression_z_threshold <= 0:
+            raise ValueError("baseline_regression_z_threshold must be positive")
+        if self.baseline_regression_min_deviation < 0 or self.baseline_regression_zero_spread_tolerance < 0:
+            raise ValueError("regression deviation tolerances cannot be negative")
