@@ -216,3 +216,72 @@ def test_load_segmentation_can_be_disabled_explicitly():
         baseline_load_band_width=None,
     )).analyze(current, baseline_data=historical)
     assert any(f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION" for f in report.findings)
+
+
+def test_optional_regression_baseline_detects_load_conditioned_residual():
+    historical = []
+    noise = [-0.12, -0.08, -0.04, 0.0, 0.04, 0.08, 0.12]
+    for i in range(42):
+        load = 20.0 + i * 1.5
+        value = 2.0 + 3.0 * load + noise[i % len(noise)]
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": load,
+        })
+    current = [
+        {"tag": "PUMP-FLOW", "timestamp": moment(100), "value": 170.0,
+         "status": "Good", "operating_mode": "RUNNING", "operating_load": 47.0},
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_z_threshold=3.5,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+
+    findings = [f for f in report.findings if f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION"]
+    assert len(findings) == 1
+    evidence = findings[0].evidence
+    assert evidence["baseline_method"] == "ordinary_least_squares_with_robust_residual_screening"
+    assert abs(evidence["regression_slope"] - 3.0) < 0.01
+    assert evidence["observations"][0]["predicted_value"] < 150.0
+    assert evidence["observations"][0]["residual"] > 20.0
+    assert evidence["extrapolation"] == "excluded"
+
+
+def test_regression_baseline_is_opt_in_and_does_not_flag_without_load():
+    historical = [
+        {"tag": "PUMP-PRESSURE", "timestamp": moment(i), "value": 10.0 + i,
+         "status": "Good", "operating_load": float(i)}
+        for i in range(10)
+    ]
+    current = [{"tag": "PUMP-PRESSURE", "timestamp": moment(20), "value": 100.0}]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=5,
+    )).analyze(current, baseline_data=historical)
+    assert not any(f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION" for f in report.findings)
+
+
+def test_regression_baseline_excludes_bad_and_interpolated_history():
+    historical = [
+        {"tag": "PUMP-TEMP", "timestamp": moment(i), "value": 5.0 + 2.0 * i + (i % 3) * 0.01,
+         "status": "Good", "operating_load": float(i)}
+        for i in range(8)
+    ] + [
+        {"tag": "PUMP-TEMP", "timestamp": moment(8), "value": 999.0,
+         "status": "Bad Input", "operating_load": 8.0},
+        {"tag": "PUMP-TEMP", "timestamp": moment(9), "value": 999.0,
+         "status": "Good", "operating_load": 9.0, "is_recorded": False},
+    ]
+    current = [
+        {"tag": "PUMP-TEMP", "timestamp": moment(20), "value": 80.0,
+         "status": "Good", "operating_load": 4.0}
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=8,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    finding = next(f for f in report.findings if f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION")
+    assert finding.evidence["baseline_point_count"] == 8
