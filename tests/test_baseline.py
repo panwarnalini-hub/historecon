@@ -148,3 +148,71 @@ def test_missing_operating_mode_only_matches_missing_mode_history():
     finding = next(f for f in report.findings if f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION")
     assert finding.evidence["operating_mode"] is None
     assert finding.evidence["operating_mode_key"] is None
+
+
+def test_continuous_load_is_segmented_into_independent_bands():
+    historical = []
+    for i, value in enumerate([39.8, 40.0, 40.1, 40.2, 39.9, 40.0]):
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": 40.0,
+        })
+    for i, value in enumerate([47.8, 48.0, 48.1, 48.2, 47.9, 48.0]):
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": 48.0,
+        })
+
+    current = [
+        {"tag": "PUMP-FLOW", "timestamp": moment(100), "value": 40.0,
+         "status": "Good", "operating_mode": "RUNNING", "operating_load": 41.0},
+        {"tag": "PUMP-FLOW", "timestamp": moment(101), "value": 60.0,
+         "status": "Good", "operating_mode": "RUNNING", "operating_load": 49.0},
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_min_points=6,
+        baseline_z_threshold=3.5,
+        baseline_load_band_width=5.0,
+    )).analyze(current, baseline_data=historical)
+
+    findings = [f for f in report.findings if f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION"]
+    assert len(findings) == 1
+    evidence = findings[0].evidence
+    assert evidence["baseline_median"] == 48.0
+    assert evidence["operating_load_band_min"] == 45.0
+    assert evidence["operating_load_band_max"] == 50.0
+    assert evidence["operating_load_band_width"] == 5.0
+
+
+def test_load_band_with_insufficient_history_does_not_pool_other_bands():
+    historical = [
+        {"tag": "PUMP-TEMP", "timestamp": moment(i), "value": 70.0 + (i % 2) * 0.1,
+         "status": "Good", "operating_load": 40.0}
+        for i in range(8)
+    ]
+    current = [
+        {"tag": "PUMP-TEMP", "timestamp": moment(100), "value": 90.0,
+         "status": "Good", "operating_load": 48.0}
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_min_points=5,
+        baseline_load_band_width=5.0,
+    )).analyze(current, baseline_data=historical)
+    assert not any(f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION" for f in report.findings)
+
+
+def test_load_segmentation_can_be_disabled_explicitly():
+    historical = [
+        {"tag": "PUMP-VIB", "timestamp": moment(i), "value": 2.0 + (i % 2) * 0.1,
+         "status": "Good", "operating_load": float(35 + i)}
+        for i in range(6)
+    ]
+    current = [
+        {"tag": "PUMP-VIB", "timestamp": moment(100), "value": 10.0,
+         "status": "Good", "operating_load": 48.0}
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_min_points=6,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    assert any(f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION" for f in report.findings)
