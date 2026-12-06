@@ -8,6 +8,7 @@ from .classifier import classify_status
 from .config import DiagnosticConfig
 from .models import DiagnosticReport, Finding, StatusCategory
 from .normalize import normalize_observations
+from .incidents import reconstruct_status_findings, correlate_status_incidents
 
 
 class DiagnosticEngine:
@@ -35,10 +36,10 @@ class DiagnosticEngine:
             }:
                 bad_events.append((obs, category))
 
-        findings.extend(self._status_findings(bad_events))
+        findings.extend(reconstruct_status_findings(bad_events, self.config))
         for tag, series in by_tag.items():
             findings.extend(self._tag_diagnostics(tag, series))
-        findings.extend(self._correlation_findings(bad_events))
+        findings.extend(correlate_status_incidents(bad_events, self.config.correlation_window_seconds))
 
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
