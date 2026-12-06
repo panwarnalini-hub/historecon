@@ -4,6 +4,7 @@ from statistics import pstdev
 from typing import List, Optional
 import math
 
+from .baseline import historical_baseline_findings
 from .classifier import classify_status
 from .config import DiagnosticConfig
 from .models import DiagnosticReport, Finding, StatusCategory
@@ -17,8 +18,10 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None) -> DiagnosticReport:
+        """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
+        baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
         by_tag = defaultdict(list)
         for obs in observations:
             by_tag[obs.tag].append(obs)
@@ -40,6 +43,10 @@ class DiagnosticEngine:
         for tag, series in by_tag.items():
             findings.extend(self._tag_diagnostics(tag, series))
         findings.extend(correlate_status_incidents(bad_events, self.config.correlation_window_seconds))
+        if baseline_data is not None:
+            findings.extend(historical_baseline_findings(
+                observations, baseline_observations, self.config
+            ))
 
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
@@ -51,42 +58,22 @@ class DiagnosticEngine:
             findings=findings,
             observations_analyzed=len(observations),
             tags_analyzed=len(by_tag),
-            summary={"findings_by_type": dict(counts), "status_events": len(bad_events)},
+            summary={
+                "findings_by_type": dict(counts),
+                "status_events": len(bad_events),
+                "baseline_observations": len(baseline_observations),
+                "baseline_tags": len({row.tag for row in baseline_observations}),
+            },
         )
-
-    def _status_findings(self, events):
-        grouped = defaultdict(list)
-        for obs, category in events:
-            grouped[(obs.tag, category)].append(obs)
-        result = []
-        for (tag, category), rows in grouped.items():
-            rows.sort(key=lambda row: row.timestamp)
-            raw_statuses = sorted({row.status for row in rows if row.status is not None})
-            owner, action, severity = self._routing(category)
-            result.append(Finding(
-                diagnostic_type="BAD_QUALITY_EVENTS" if category == StatusCategory.BAD_QUALITY
-                    else f"STATUS_{category.value}",
-                severity=severity, affected_tags=(tag,),
-                first_observed=rows[0].timestamp, last_observed=rows[-1].timestamp,
-                evidence={
-                    "raw_statuses": raw_statuses, "event_count": len(rows),
-                    "null_value_count": sum(row.value is None for row in rows),
-                    "timestamps": [row.timestamp.isoformat() for row in rows[:100]],
-                    "status_category": category.value,
-                },
-                confidence="high" if len(rows) > 1 else "moderate",
-                suggested_owner=owner, recommended_action=action,
-            ))
-        return result
 
     def _tag_diagnostics(self, tag, rows):
         findings = []
-        numeric = [row for row in rows if _is_number(row.value)]
-        numeric.sort(key=lambda row: row.timestamp)
-        intervals = [row.sampling_interval_seconds for row in rows if row.sampling_interval_seconds]
+        ordered_rows = sorted(rows, key=lambda row: row.timestamp)
+        numeric = [row for row in ordered_rows if _is_number(row.value)]
+        intervals = [row.sampling_interval_seconds for row in ordered_rows if row.sampling_interval_seconds]
         stale_after = min(intervals) * 2 if intervals else self.config.stale_after_seconds
-        if stale_after and len(rows) >= 2:
-            for left, right in zip(rows, rows[1:]):
+        if stale_after and len(ordered_rows) >= 2:
+            for left, right in zip(ordered_rows, ordered_rows[1:]):
                 gap = (right.timestamp - left.timestamp).total_seconds()
                 if gap > stale_after:
                     findings.append(Finding(
@@ -161,50 +148,6 @@ class DiagnosticEngine:
             "moderate", "INSTRUMENTATION",
             "Investigate the instrument and acquisition path. A stable process or historian compression may also explain a flatline."
         )
-
-    def _correlation_findings(self, events):
-        if len(events) < 2:
-            return []
-        events = sorted(events, key=lambda item: item[0].timestamp)
-        clusters, current = [], [events[0]]
-        window = self.config.correlation_window_seconds
-        for item in events[1:]:
-            if (item[0].timestamp - current[-1][0].timestamp).total_seconds() <= window:
-                current.append(item)
-            else:
-                clusters.append(current)
-                current = [item]
-        clusters.append(current)
-        findings = []
-        for cluster in clusters:
-            tags = tuple(sorted({obs.tag for obs, _ in cluster}))
-            if len(tags) < 2:
-                continue
-            sources = sorted({obs.source for obs, _ in cluster if obs.source})
-            statuses = sorted({obs.status for obs, _ in cluster if obs.status})
-            findings.append(Finding(
-                "SIMULTANEOUS_STATUS_FAILURE", "medium", tags,
-                min(obs.timestamp for obs, _ in cluster), max(obs.timestamp for obs, _ in cluster),
-                {"affected_tag_count": len(tags), "event_count": len(cluster),
-                 "raw_statuses": statuses, "shared_sources": sources,
-                 "correlation_window_seconds": window,
-                 "interpretation": "Temporal correlation only; common cause is not established."},
-                "moderate" if sources else "low", "PI_OR_INTEGRATION",
-                "Check shared source/interface dependencies and compare event timing before assigning root cause."
-            ))
-        return findings
-
-    @staticmethod
-    def _routing(category):
-        if category == StatusCategory.ACCESS_OR_CONFIGURATION:
-            return "DATA_ENGINEERING", "Check permissions, configuration and source mapping.", "medium"
-        if category == StatusCategory.COMMUNICATION_FAILURE:
-            return "PI_OR_INTEGRATION", "Investigate interface, connectivity and acquisition health.", "high"
-        if category == StatusCategory.EQUIPMENT_FAILURE:
-            return "MAINTENANCE", "Validate the equipment-failure state with the source system and maintenance team.", "high"
-        if category == StatusCategory.QUESTIONABLE_QUALITY:
-            return "PI_OR_INTEGRATION", "Review source quality semantics and surrounding observations.", "medium"
-        return "PI_OR_INTEGRATION", "Inspect source quality, acquisition behaviour and recurrence before assigning a physical cause.", "medium"
 
     @staticmethod
     def _finding_id(finding):
