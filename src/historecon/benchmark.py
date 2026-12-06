@@ -20,6 +20,7 @@ from .multivariate import MultivariateConfig
 from .patterns import PatternConfig
 from .sensor_health import SensorHealthConfig
 from .assessment import AssessmentConfig
+from .event_metrics import score_events
 
 START = datetime(2025, 1, 1, tzinfo=timezone.utc)
 CADENCE = 3600
@@ -141,16 +142,18 @@ def _indices(first, last):
     return set(range(lo, hi+1))
 
 
-def predictions(report, method):
+def predictions(report, method, profile="baseline", boundary=False):
     result = set()
     if method in METHODS:
         kind, scope = METHODS[method]
+        if method == "historical_baseline" and profile == "hybrid":
+            kind = "SEASONAL_BASELINE_DEVIATION"
         for f in report.findings:
             if f.diagnostic_type != kind or tuple(sorted(f.affected_tags)) != scope:
                 continue
             if method == "contextual_regression" and f.evidence.get("target") != "B":
                 continue
-            result |= _indices(f.first_observed, f.last_observed)
+            result |= _indices(f.last_observed if boundary else f.first_observed, f.last_observed)
     else:
         kind, scope = ASSESSMENTS[method]
         for a in report.summary["sensor_health_assessments"]["assessments"]:
@@ -162,13 +165,17 @@ def predictions(report, method):
 
 
 def _engine_options(full, profile="baseline"):
-    if profile not in ("baseline", "calibrated"):
+    if profile not in ("baseline", "calibrated", "hybrid"):
         raise ValueError("Unknown benchmark profile")
-    tuned = profile == "calibrated"
+    tuned = profile != "baseline"
+    hybrid = profile == "hybrid"
     sampling = AdaptiveConfig(change_backend="pelt" if full else "none",
                               seasonal_period_samples=12 if tuned else 0,
                               scale_floor=0.05 if tuned else 0.0,
-                              change_penalty=30.0 if tuned else 10.0)
+                              change_penalty=30.0 if tuned else 10.0,
+                              seasonal_baseline_enabled=hybrid,
+                              seasonal_rate_enabled=hybrid,
+                              seasonal_rate_floor=0.1/CADENCE if hybrid else 0.0)
     options = dict(sensor_health=SensorHealthConfig(), adaptive=sampling,
                    contextual=ContextualConfig(sampling=sampling,
                        relationships=(("B", ("A",)),) if full else (),
@@ -178,7 +185,7 @@ def _engine_options(full, profile="baseline"):
                    assessment=AssessmentConfig())
     if full:
         options.update(multivariate=MultivariateConfig(sampling=sampling, groups=(("A", "B"),),
-                       forest_features="principal_coordinates" if tuned else "raw"),
+                       forest_features="principal_coordinates" if profile == "calibrated" else "raw"),
                        patterns=PatternConfig(sampling=sampling, tags=("B",),
                        distance_multiplier=1.5 if tuned else 1.0,
                        min_consecutive=3 if tuned else 2,
@@ -219,10 +226,13 @@ def run_benchmark(seed=42, repeats=1, full=False, profile="baseline"):
             if scenario.name != "healthy" and method not in scenario.truth:
                 continue
             actual = scenario.truth.get(method, set())
-            pred = predictions(report, method)
+            pred = predictions(report, method, profile)
             metric = score_samples(actual, pred, CURRENT_POINTS)
             hit = actual & pred
             metric["first_overlap_offset_seconds"] = (min(hit)-min(actual))*CADENCE if hit else None
+            boundary = method in ("adaptive_rate", "change_point")
+            event_pred = predictions(report, method, profile, boundary=True) if boundary else pred
+            metric["event"] = score_events(actual, event_pred, boundary=boundary)
             metrics[method] = metric
         results.append(dict(scenario=scenario.name, metrics=metrics,
                             runtime_seconds=durations, median_runtime_seconds=median(durations),
@@ -238,6 +248,9 @@ def run_benchmark(seed=42, repeats=1, full=False, profile="baseline"):
         aggregate[method] = dict(counts, precision=ratio(tp,tp+fp), recall=ratio(tp,tp+fn),
             f1=ratio(2*tp,2*tp+fp+fn), false_positive_rate=ratio(fp,fp+tn),
             evaluated_scenarios=len(metrics))
+        events = {k: sum(m["event"][k] for m in metrics) for k in ("tp","fp","fn")}
+        et, ep, en = (events[k] for k in ("tp","fp","fn"))
+        aggregate[method]["event"] = dict(events, precision=ratio(et,et+ep), recall=ratio(et,et+en), f1=ratio(2*et,2*et+ep+en))
     packages = {}
     for name in ("historecon", "numpy", "scikit-learn", "ruptures", "stumpy", "numba"):
         try:
@@ -250,7 +263,9 @@ def run_benchmark(seed=42, repeats=1, full=False, profile="baseline"):
             "platform": platform.platform(), "packages": packages, "scenarios": results,
             "aggregate": aggregate,
             "limitations": ["Synthetic labels only; not production accuracy.",
-                "Sample-level coverage, not event precision or independent observations.",
+                "Sample-level coverage and separately matched events; samples are not independent observations.",
+                "Boundary events use the later sample of each finding with one-sample tolerance; intervals use IoU >= 0.1.",
+                "Hybrid historical_baseline evaluates the separate seasonal detector, not legacy baseline findings.",
                 "First overlap offset is retrospective localization, not online detection latency.",
                 "Runtime is end-to-end, includes refitting and possible cold JIT, not per-algorithm timing.",
                 "Tracemalloc does not measure full native allocation or process RSS.",
@@ -262,7 +277,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--full", action="store_true")
-    parser.add_argument("--profile", choices=("baseline", "calibrated"), default="baseline")
+    parser.add_argument("--profile", choices=("baseline", "calibrated", "hybrid"), default="baseline")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     payload = json.dumps(run_benchmark(args.seed, args.repeats, args.full, args.profile), indent=2, allow_nan=False)
