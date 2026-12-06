@@ -6,7 +6,6 @@ import json
 from math import isfinite
 
 from .adaptive import AdaptiveConfig, _segments
-from .assessment import QUALITY
 
 # Boundary findings are deliberately excluded: adjacent boundaries can be
 # separate transitions. Quality incidents already have dedicated reconstruction.
@@ -90,7 +89,7 @@ def consolidate_findings(findings, observations, config, settings):
         if len(run_keys) != len(tags):
             skipped.append(f.finding_id)
             continue
-        if f.last_observed < f.first_observed:
+        if f.last_observed < f.first_observed or (f.last_observed-f.first_observed).total_seconds() > cadence*(settings.max_incident_samples-1):
             skipped.append(f.finding_id)
             continue
         groups[(f.diagnostic_type,tags,target,ctx,tuple(run_keys))].append(f)
@@ -100,7 +99,7 @@ def consolidate_findings(findings, observations, config, settings):
         coverage = []
         for f in items:
             first,last = f.first_observed,f.last_observed
-            if coverage and first <= coverage[-1][1]:
+            if coverage and (first-coverage[-1][1]).total_seconds() <= cadence:
                 coverage[-1] = (coverage[-1][0],max(last,coverage[-1][1]))
             else:
                 coverage.append((first,last))
