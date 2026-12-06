@@ -157,49 +157,42 @@ def hydraulic(cache):
     values,profile=read_hydraulic(path)
     healthy=np.all(profile[:,:4]==[100,100,0,130],axis=1)
     stable=profile[:,4]==0
-    # Fit only on normal stable cycles from the first half of healthy cycles.
-    # Keep all later evaluation cycles in source order; do not stitch
-    # unrelated training cycles into a claimed physical time series.
-    good=np.flatnonzero(healthy & stable)
-    if len(good)<60:
-        # A small reference cannot support a 14-dimensional group. Report
-        # insufficient evidence rather than adding degraded cycles to normal training.
-        # Hold out at least one quarter of stable normal cycles.
-        cut = len(good)*3//4
-    else:
-        cut = len(good)//2
-    train=good[:cut]
-    if len(train)<16:
-        return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
-            archive_sha256=digest(path),status="INSUFFICIENT_NORMAL_REFERENCE",
-            stable_normal_cycles=int(len(good)),training_cycles=int(len(train)),metrics={},
-            protocol="No degraded or unstable cycle used as normal reference. Insufficient evidence; no accuracy claimed.")
-    # Independent evaluation partition: all rows except reference cycles.
-    # This is a condition-screening split, NOT prospective chronological validation.
-    training_ids=set(train.tolist())
-    test=np.array([i for i in range(len(profile)) if i not in training_ids])
-    # Select a dimension budget from reference size only, not evaluation scores.
-    ncal=max(10,int(len(train)*.3))
-    budget=(len(train)-ncal)//3
-    cols=[i for i in range(values.shape[1]) if np.ptp(values[train,i])>0][:budget]
-    if len(cols)<2 or len(train)-ncal<20:
-        return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
-            archive_sha256=digest(path),status="INSUFFICIENT_NORMAL_REFERENCE",
-            stable_normal_cycles=int(len(good)),training_cycles=int(len(train)),metrics={},
-            protocol="Insufficient normal-only fit/calibration support for two channels; no accuracy claimed.")
-    names=[HYDRAULIC_CHANNELS[i] for i in cols]
-    # Isolated cycles: disable temporal persistence interpretation by evaluating
-    # group screening as an ordered sequence of cycle means. Artificial adjacency
-    # is explicitly disclosed; only cycle-level metrics are claimed.
-    actual={j for j,i in enumerate(test) if not healthy[i] and stable[i]}
-    valid={j for j,i in enumerate(test) if stable[i]}
-    result=_screen(values[train][:,cols],values[test][:,cols],names,60,actual,valid,cycle_level=True)
+    # Fully healthy stable reference is genuinely scarce. Do not pool degraded
+    # cycles into a healthy group. Instead evaluate component-specific condition
+    # screening with other component labels used only to define fixed strata.
+    # A stratum's baseline is healthy for the target component, not the entire rig.
+    results=[]
+    levels=([100,100,0,130])
+    for target, target_name in enumerate(("cooler","valve","pump","accumulator")):
+        others=[j for j in range(4) if j!=target]
+        strata=sorted({tuple(row[others]) for row in profile[stable]})
+        for stratum in strata:
+            mask=stable & np.all(profile[:,others]==stratum,axis=1)
+            normal=np.flatnonzero(mask & (profile[:,target]==levels[target]))
+            faulty=np.flatnonzero(mask & (profile[:,target]!=levels[target]))
+            if len(normal)<40 or not len(faulty):
+                continue
+            train=normal[:len(normal)*3//4]
+            ncal=max(10,int(len(train)*.3))
+            budget=(len(train)-ncal)//3
+            cols=[i for i in range(values.shape[1]) if np.ptp(values[train,i])>0][:budget]
+            if len(cols)<2 or len(train)-ncal<20:
+                continue
+            test=np.sort(np.concatenate((normal[len(train):],faulty)))
+            names=[HYDRAULIC_CHANNELS[i] for i in cols]
+            actual={j for j,i in enumerate(test) if profile[i,target]!=levels[target]}
+            result=_screen(values[train][:,cols],values[test][:,cols],names,60,actual,cycle_level=True)
+            results.append(dict(component=target_name,other_component_conditions=list(map(float,stratum)),
+                training_cycles=len(train),evaluation_cycles=len(test),channels=names,
+                training_cycle_indices=train.tolist(),evaluation_cycle_indices=test.tolist(),**result))
     return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
         doi="10.24432/C5CW21",license="CC BY 4.0",archive_sha256=digest(path),
-        stable_normal_cycles=int(len(good)),training_cycles=len(train),evaluation_cycles=len(test),channels=names,
-        training_cycle_indices=train.tolist(),evaluation_cycle_indices=test.tolist(),
-        protocol="Stable normal reference cycles only; reference uses half if at least 60 are available, otherwise three quarters; feature count capped by training size in fixed channel order. All remaining cycles evaluated, unstable labels excluded from metrics. Split is nonprospective. One mean per physical channel per 60-second cycle; two consecutive flags required in the evaluation sequence; no within-cycle shape or true temporal latency claim.",
-        **result)
+        stable_fully_healthy_cycles=int(np.sum(healthy & stable)),
+        fully_healthy_cycles=int(np.sum(healthy)),
+        whole_rig_status="INSUFFICIENT_NORMAL_REFERENCE",
+        status="COMPONENT_STRATIFIED_SCREENING" if results else "INSUFFICIENT_STRATIFIED_REFERENCE",
+        cases=results,metrics={},
+        protocol="Whole-rig healthy baseline is insufficient. Component-specific screening within fixed other-component condition strata, using only stable target-optimal reference cycles; other components may be degraded. Ground-truth context is used to define strata, not available in unlabeled deployments. Nonprospective split, no evaluation rows in fit within a stratum. Different component experiments may reuse cycles; no pooled independent accuracy claim. Two consecutive flags in artificial cycle sequence.")
 
 
 def main(argv=None):
