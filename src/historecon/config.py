@@ -75,6 +75,7 @@ class DiagnosticConfig:
     baseline_regression_min_r_squared: float = 0.5
     baseline_regression_variance_ratio_threshold: float = 3.0
     baseline_regression_prediction_interval_coverage: float = 0.95
+    baseline_regression_interval_min_points: int = 20
     range_violation_severity: str = "high"
 
     def __post_init__(self):
@@ -116,3 +117,5 @@ class DiagnosticConfig:
             raise ValueError("baseline_regression_variance_ratio_threshold must be greater than 1")
         if not 0.5 < self.baseline_regression_prediction_interval_coverage < 1:
             raise ValueError("baseline_regression_prediction_interval_coverage must be between 0.5 and 1")
+        if self.baseline_regression_interval_min_points < 5:
+            raise ValueError("baseline_regression_interval_min_points must be at least 5")
