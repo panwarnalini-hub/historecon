@@ -31,17 +31,27 @@ class AdaptiveConfig:
     relationship_pairs: tuple = ()
     correlation_delta: float = 0.3
     seasonal_period_samples: int = 0
+    seasonal_baseline_enabled: bool = False
+    seasonal_rate_enabled: bool = False
+    seasonal_baseline_z: float = 3.5
+    seasonal_baseline_min_points: int = 3
+    seasonal_rate_floor: float = 0.0
 
     def __post_init__(self):
         if type(self.seasonal_period_samples) is not int or self.seasonal_period_samples == 1 or self.seasonal_period_samples < 0:
             raise ValueError("seasonal_period_samples must be zero or >= 2")
-        for name in ("min_reference_points", "min_current_points",
+        if type(self.seasonal_baseline_enabled) is not bool or type(self.seasonal_rate_enabled) is not bool:
+            raise TypeError("Seasonal screening switches must be boolean")
+        if (self.seasonal_baseline_enabled or self.seasonal_rate_enabled) and not self.seasonal_period_samples:
+            raise ValueError("Seasonal screening requires a known period")
+        for name in ("seasonal_baseline_min_points", "min_reference_points", "min_current_points",
                      "min_sustained_points", "change_min_size"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 2:
                 raise ValueError(name + " must be an integer >= 2")
         for name in ("expected_interval_seconds", "gap_factor", "rate_quantile",
                      "rate_multiplier", "scale_floor", "ewma_alpha", "ewma_limit",
-                     "cusum_allowance", "cusum_limit", "change_penalty", "correlation_delta"):
+                     "cusum_allowance", "cusum_limit", "change_penalty", "correlation_delta",
+                     "seasonal_baseline_z", "seasonal_rate_floor"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v):
                 raise ValueError(name + " must be finite")
@@ -49,6 +59,8 @@ class AdaptiveConfig:
             raise ValueError("Invalid cadence")
         if not 0 < self.rate_quantile < 1 or self.rate_multiplier < 1:
             raise ValueError("Invalid rate threshold")
+        if self.seasonal_baseline_z <= 0 or self.seasonal_rate_floor < 0:
+            raise ValueError("Invalid seasonal screening limits")
         if self.scale_floor < 0 or not 0 < self.ewma_alpha <= 1:
             raise ValueError("Invalid scale or EWMA alpha")
         if min(self.ewma_limit, self.cusum_limit, self.change_penalty) <= 0 or self.cusum_allowance < 0:
@@ -269,14 +281,46 @@ def analyze_adaptive(current, historical, config, settings):
             entry.update(drift_eligible=scale > 0, pelt_eligible=scale > 0 and
                          settings.change_backend == "pelt" and
                          any(len(run) >= 2*settings.change_min_size for run in runs))
+        if settings.seasonal_rate_enabled:
+            # Calibrate residual rates only on historical adjacent grid samples.
+            rates = []
+            if expected:
+                for run in ref:
+                    for a, b in zip(run, run[1:]):
+                        dt = (b.timestamp-a.timestamp).total_seconds()
+                        if abs(dt-settings.expected_interval_seconds) <= 1e-6:
+                            rates.append(abs((_numeric(b.value)-expected(b))-(_numeric(a.value)-expected(a)))/dt)
+            rate_limit = (max(settings.seasonal_rate_floor,
+                              _quantile(rates, settings.rate_quantile)*settings.rate_multiplier)
+                          if len(rates) >= settings.min_reference_points-1 else None)
+            entry.update(rate_limit=rate_limit, rate_eligible=rate_limit is not None and rate_limit > 0,
+                         rate_basis="seasonal_residual", seasonal_rate_reference_pairs=len(rates))
+        entry["seasonal_baseline_eligible"] = bool(settings.seasonal_baseline_enabled and expected and scale > 0)
         for run in runs:
+            if entry["seasonal_baseline_eligible"]:
+                flags = ((row, abs(_numeric(row.value)-expected(row)-center) >=
+                          settings.seasonal_baseline_z*scale) for row in run)
+                for active in _runs(flags):
+                    if len(active) >= settings.seasonal_baseline_min_points:
+                        findings.append(_finding("SEASONAL_BASELINE_DEVIATION", key, active,
+                            dict(base, method="PHASE_MEDIAN_RESIDUAL", sample_count=len(active),
+                                 z_threshold=settings.seasonal_baseline_z,
+                                 maximum_absolute_residual=max(abs(_numeric(r.value)-expected(r)-center) for r in active)),
+                            "Check the departure from the expected cycle against actual equipment state and independent measurements."))
             if rate_limit is not None and rate_limit > 0:
                 for a, b in zip(run, run[1:]):
-                    rate = abs(_numeric(b.value) - _numeric(a.value)) / (b.timestamp-a.timestamp).total_seconds()
+                    dt = (b.timestamp-a.timestamp).total_seconds()
+                    if settings.seasonal_rate_enabled and abs(dt-settings.expected_interval_seconds) > 1e-6:
+                        continue
+                    delta = _numeric(b.value)-_numeric(a.value)
+                    if settings.seasonal_rate_enabled:
+                        delta -= expected(b)-expected(a)
+                    rate = abs(delta)/dt
                     if rate > rate_limit:
                         findings.append(_finding("ADAPTIVE_RATE_CHANGE", key, [a, b],
                             dict(base, rate=rate, historical_rate_limit=rate_limit,
-                                 rate_quantile=settings.rate_quantile),
+                                 rate_quantile=settings.rate_quantile,
+                                 rate_basis="seasonal_residual" if settings.seasonal_rate_enabled else "raw"),
                             "Check process transitions, sampling and signal scaling against historical behaviour."))
             if scale <= 0:
                 continue
