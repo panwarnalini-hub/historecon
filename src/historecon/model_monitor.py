@@ -74,6 +74,11 @@ class ModelMonitor:
                 self._append(snapshot)
         return snapshots
 
+    def render_dashboard(self, output_path=None, config=None):
+        """Render current monitoring history as a self-contained HTML dashboard."""
+        from .dashboard import render_dashboard
+        return render_dashboard(self._records, output_path=output_path, config=config)
+
     def history(self, tag=None, operating_mode_key=None):
         """Return recorded snapshots, optionally filtered by model identity."""
         return [
