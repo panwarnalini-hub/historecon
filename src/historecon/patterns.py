@@ -21,6 +21,8 @@ class PatternConfig:
     cadence_tolerance_fraction: float = 0.05
     max_points_per_context: int = 10000
     max_join_comparisons: int = 25000000
+    distance_multiplier: float = 1.0
+    report_window_centers: bool = False
 
     def __post_init__(self):
         if not isinstance(self.sampling, AdaptiveConfig):
@@ -31,12 +33,14 @@ class PatternConfig:
             if type(v) is not int or v < (3 if name == "window_samples" else 1):
                 raise ValueError("Invalid " + name)
         for name in ("calibration_fraction", "score_quantile", "distance_floor",
-                     "cadence_tolerance_fraction"):
+                     "cadence_tolerance_fraction", "distance_multiplier"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v):
                 raise ValueError("Invalid " + name)
         if not 0 < self.calibration_fraction < 1 or not 0.5 < self.score_quantile < 1:
             raise ValueError("Invalid calibration settings")
+        if self.distance_multiplier < 1 or type(self.report_window_centers) is not bool:
+            raise ValueError("Invalid pattern threshold multiplier or localization setting")
         if self.distance_floor < 0 or not 0 <= self.cadence_tolerance_fraction < 0.5:
             raise ValueError("Invalid distance or cadence tolerance")
         if (not isinstance(self.tags, tuple) or any(not isinstance(t, str) or not t.strip()
@@ -173,7 +177,7 @@ def analyze_patterns(current, historical, config, settings):
         entry["valid_calibration_windows"] = len(scores)
         if len(scores) < settings.min_calibration_windows:
             continue
-        limit = max(settings.distance_floor, _quantile(scores, settings.score_quantile))
+        limit = max(settings.distance_floor, _quantile(scores, settings.score_quantile) * settings.distance_multiplier)
         entry.update(status="SCREENED", distance_limit=limit, score_quantile=settings.score_quantile,
                      scored_windows=0, constant_windows_excluded=0, anomalous_windows=0)
         for run in runs:
@@ -192,8 +196,10 @@ def analyze_patterns(current, historical, config, settings):
                     return
                 peak = max(active, key=lambda i: dist[i])
                 nearest = matches[peak]
+                first = active[0] + (m//2 if settings.report_window_centers else 0)
+                last = active[-1] + (m//2 if settings.report_window_centers else m-1)
                 findings.append(_find("TEMPORAL_PATTERN_ANOMALY", (key[0],),
-                    run[active[0]].timestamp, run[active[-1]+m-1].timestamp, key[1:],
+                    run[first].timestamp, run[last].timestamp, key[1:],
                     {"method": "STUMPY_AB_JOIN", "window_samples": m,
                      "anomalous_window_count": len(active), "maximum_distance": float(dist[peak]),
                      "distance_limit": limit, "reference_windows": nfit,
@@ -201,7 +207,11 @@ def analyze_patterns(current, historical, config, settings):
                      "peak_window_start": run[peak].timestamp.isoformat(),
                      "nearest_reference_start": nearest[0].isoformat(),
                      "nearest_reference_end": nearest[1].isoformat(),
-                     "normalization": "z-normalized Euclidean distance"},
+                     "normalization": "z-normalized Euclidean distance",
+                     "window_coverage_start": run[active[0]].timestamp.isoformat(),
+                     "window_coverage_end": run[active[-1]+m-1].timestamp.isoformat(),
+                     "localization": "window_centers" if settings.report_window_centers else "full_windows",
+                     "distance_multiplier": settings.distance_multiplier},
                     "Compare the unusual sequence with the closest historical pattern and verify operating conditions and source sampling."))
             for i, flag in enumerate(flags):
                 if flag:

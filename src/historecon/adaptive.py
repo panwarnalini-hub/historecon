@@ -30,8 +30,11 @@ class AdaptiveConfig:
     change_min_size: int = 6
     relationship_pairs: tuple = ()
     correlation_delta: float = 0.3
+    seasonal_period_samples: int = 0
 
     def __post_init__(self):
+        if type(self.seasonal_period_samples) is not int or self.seasonal_period_samples == 1 or self.seasonal_period_samples < 0:
+            raise ValueError("seasonal_period_samples must be zero or >= 2")
         for name in ("min_reference_points", "min_current_points",
                      "min_sustained_points", "change_min_size"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 2:
@@ -132,10 +135,10 @@ def _runs(flags):
         yield active
 
 
-def _drift_flags(rows, center, scale, settings):
+def _drift_flags(rows, center, scale, settings, expected=None):
     ewma = pos = neg = 0.0
     for row in rows:
-        z = (_numeric(row.value) - center) / scale
+        z = (_numeric(row.value) - (expected(row) if expected else 0) - center) / scale
         ewma = settings.ewma_alpha * z + (1 - settings.ewma_alpha) * ewma
         pos = max(0.0, pos + z - settings.cusum_allowance)
         neg = min(0.0, neg + z + settings.cusum_allowance)
@@ -143,7 +146,7 @@ def _drift_flags(rows, center, scale, settings):
                     max(pos, -neg) >= settings.cusum_limit)
 
 
-def _pelt(rows, center, scale, settings):
+def _pelt(rows, center, scale, settings, expected=None):
     try:
         import ruptures
     except ImportError as exc:
@@ -151,9 +154,34 @@ def _pelt(rows, center, scale, settings):
     if len(rows) < 2 * settings.change_min_size:
         return []
     import numpy as np
-    signal = np.asarray([[(_numeric(r.value) - center) / scale] for r in rows], dtype=float)
+    signal = np.asarray([[(_numeric(r.value) - (expected(r) if expected else 0) - center) / scale] for r in rows], dtype=float)
     return ruptures.Pelt(model="l2", min_size=settings.change_min_size, jump=1).fit(
         signal).predict(pen=settings.change_penalty)[:-1]
+
+
+def _seasonal_reference(ref, runs, settings):
+    """Fit phase medians on historical samples only; abstain on off-grid inputs."""
+    period = settings.seasonal_period_samples
+    anchor = ref[0][0].timestamp
+    cadence = settings.expected_interval_seconds
+    def phase(row):
+        position = (row.timestamp-anchor).total_seconds()/cadence
+        if abs(position-round(position)) > 1e-6:
+            return None
+        return round(position) % period
+    bins = defaultdict(list)
+    for run in ref:
+        for row in run:
+            p = phase(row)
+            if p is None:
+                return None
+            bins[p].append(_numeric(row.value))
+    if len(bins) != period or min(map(len, bins.values())) < 3:
+        return None
+    if any(phase(row) is None for run in runs for row in run):
+        return None
+    centers = {p: median(v) for p, v in bins.items()}
+    return lambda row: centers[phase(row)]
 
 
 def _aligned(segments, tag):
@@ -224,6 +252,23 @@ def analyze_adaptive(current, historical, config, settings):
                      pelt_eligible=scale > 0 and settings.change_backend == "pelt" and any(len(run) >= 2 * settings.change_min_size for run in runs))
         base = {"reference_point_count": len(values), "reference_median": center,
                 "reference_robust_scale": scale, "scale_floor": settings.scale_floor}
+        expected = None
+        if settings.seasonal_period_samples:
+            expected = _seasonal_reference(ref, runs, settings)
+            entry["seasonal_period_samples"] = settings.seasonal_period_samples
+            entry["seasonal_status"] = "SCREENED" if expected else "INSUFFICIENT_PHASE_EVIDENCE"
+            if expected:
+                residuals = [_numeric(r.value)-expected(r) for run in ref for r in run]
+                center = median(residuals)
+                scale, method = _scale(residuals, center)
+                scale = max(scale, settings.scale_floor)
+                base.update(seasonal_period_samples=settings.seasonal_period_samples,
+                            residual_center=center, residual_scale=scale)
+            else:
+                scale = 0
+            entry.update(drift_eligible=scale > 0, pelt_eligible=scale > 0 and
+                         settings.change_backend == "pelt" and
+                         any(len(run) >= 2*settings.change_min_size for run in runs))
         for run in runs:
             if rate_limit is not None and rate_limit > 0:
                 for a, b in zip(run, run[1:]):
@@ -235,7 +280,7 @@ def analyze_adaptive(current, historical, config, settings):
                             "Check process transitions, sampling and signal scaling against historical behaviour."))
             if scale <= 0:
                 continue
-            for active in _runs(_drift_flags(run, center, scale, settings)):
+            for active in _runs(_drift_flags(run, center, scale, settings, expected)):
                 if len(active) >= settings.min_sustained_points:
                     findings.append(_finding("SUSTAINED_SIGNAL_DEVIATION", key, active,
                         dict(base, method="EWMA_OR_CUSUM", sample_count=len(active),
@@ -243,7 +288,7 @@ def analyze_adaptive(current, historical, config, settings):
                              cusum_limit=settings.cusum_limit, cusum_allowance=settings.cusum_allowance),
                         "Check operating changes, calibration and independent measurements; sustained deviation is not proof of drift."))
             if settings.change_backend == "pelt":
-                for index in _pelt(run, center, scale, settings):
+                for index in _pelt(run, center, scale, settings, expected):
                     findings.append(_finding("SIGNAL_CHANGE_POINT", key, run[index-1:index+1],
                         dict(base, method="PELT_L2", penalty=settings.change_penalty,
                              min_segment_size=settings.change_min_size),

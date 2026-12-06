@@ -24,6 +24,9 @@ class ContextualConfig:
     flatline_quantile: float = 0.05
     min_reference_windows: int = 10
     max_features: int = 16
+    flatline_range_fraction: float = 1.0
+    flatline_min_windows: int = 1
+    flatline_sliding_reference: bool = False
 
     def __post_init__(self):
         if not isinstance(self.sampling, AdaptiveConfig):
@@ -32,7 +35,11 @@ class ContextualConfig:
                      "flatline_window", "min_reference_windows", "max_features"):
             if type(getattr(self, name)) is not int or getattr(self, name) < 2:
                 raise ValueError(name + " must be integer >= 2")
-        for name in ("calibration_fraction", "residual_quantile", "min_validation_r2",
+        if type(self.flatline_min_windows) is not int or self.flatline_min_windows < 1:
+            raise ValueError("flatline_min_windows must be positive")
+        if type(self.flatline_sliding_reference) is not bool:
+            raise TypeError("flatline_sliding_reference must be bool")
+        for name in ("flatline_range_fraction", "calibration_fraction", "residual_quantile", "min_validation_r2",
                      "residual_floor", "flatline_quantile"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v):
@@ -41,6 +48,8 @@ class ContextualConfig:
             raise ValueError("Invalid calibration settings")
         if not 0 <= self.min_validation_r2 <= 1 or self.residual_floor < 0:
             raise ValueError("Invalid validation settings")
+        if not 0 < self.flatline_range_fraction <= 1:
+            raise ValueError("flatline_range_fraction must be in (0, 1]")
         if not 0 < self.flatline_quantile < 0.5:
             raise ValueError("Invalid flatline quantile")
         seen = set()
@@ -53,11 +62,11 @@ class ContextualConfig:
             seen.add(target)
 
 
-def _ranges(runs, size):
+def _ranges(runs, size, sliding=False):
     """Nonoverlapping historical windows avoid counting overlapping windows as independent."""
     return [max(float(r.value) for r in run[i:i+size]) -
             min(float(r.value) for r in run[i:i+size])
-            for run in runs for i in range(0, len(run)-size+1, size)]
+            for run in runs for i in range(0, len(run)-size+1, 1 if sliding else size)]
 
 
 def _matrix(segments, tags):
@@ -84,13 +93,15 @@ def _find(kind, tags, first, last, context, evidence, action):
 def _flatlines(current, historical, settings):
     findings, summary = [], []
     for key, runs in sorted(current.items(), key=lambda item: repr(item[0])):
-        ref = _ranges(historical.get(key, []), settings.flatline_window)
+        historical_runs = historical.get(key, [])
+        independent_count = len(_ranges(historical_runs, settings.flatline_window))
+        ref = _ranges(historical_runs, settings.flatline_window, settings.flatline_sliding_reference)
         entry = {"tag": key[0], "context": list(key[1:]), "reference_windows": len(ref),
-                 "status": "INSUFFICIENT_EVIDENCE"}
+                 "status": "INSUFFICIENT_EVIDENCE", "nonoverlapping_reference_windows": independent_count}
         summary.append(entry)
-        if len(ref) < settings.min_reference_windows:
+        if independent_count < settings.min_reference_windows:
             continue
-        threshold = _quantile(ref, settings.flatline_quantile)
+        threshold = _quantile(ref, settings.flatline_quantile) * settings.flatline_range_fraction
         entry["historical_range_limit"] = threshold
         entry["historical_median_range"] = median(ref)
         if threshold <= 0:
@@ -103,12 +114,14 @@ def _flatlines(current, historical, settings):
             smallest = None
             n = settings.flatline_window
             def emit():
-                if active is not None:
+                if active is not None and end-active-n+2 >= settings.flatline_min_windows:
                     findings.append(_find("ADAPTIVE_FLATLINE_CANDIDATE", (key[0],),
                         run[active].timestamp, run[end].timestamp, key[1:],
                         {"reference_windows": len(ref), "historical_range_limit": threshold,
                          "historical_median_range": median(ref), "minimum_observed_window_range": smallest,
-                         "window_samples": n, "observed_samples": end-active+1},
+                         "window_samples": n, "observed_samples": end-active+1,
+                         "range_fraction": settings.flatline_range_fraction,
+                         "minimum_consecutive_windows": settings.flatline_min_windows},
                         "Compare independent process measurements and archived events; unusually low variability alone does not prove freezing."))
             for i in range(len(run)-n+1):
                 values = [float(r.value) for r in run[i:i+n]]

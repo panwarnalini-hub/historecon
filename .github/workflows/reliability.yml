@@ -1,0 +1,45 @@
+name: Algorithm reliability
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      NUMBA_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[statistics,ml,patterns]"
+      - run: python -m historecon.reliability --output reliability-results.json
+      - name: Publish evaluation results
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("reliability-results.json"))
+          for split, v in d["splits"].items():
+              print("##", split, "seeds:", v["seeds"])
+              print("| Method | Baseline F1 | Calibrated F1 | Delta | Baseline FPR | Calibrated FPR |")
+              print("|---|---:|---:|---:|---:|---:|")
+              def fmt(x):
+                  return "N/A" if x is None else f"{x:.3f}"
+              a,b = (v["profiles"][p]["aggregate"] for p in ("baseline","calibrated"))
+              for m in sorted(a):
+                  print("|", m, "|", " | ".join(map(fmt, (a[m]["f1"],b[m]["f1"],v["deltas"][m]["f1"],a[m]["false_positive_rate"],b[m]["false_positive_rate"]))), "|")
+          print("\n", d["interpretation"])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reliability-results
+          path: reliability-results.json
+          if-no-files-found: error

@@ -161,24 +161,37 @@ def predictions(report, method):
     return result
 
 
-def _engine_options(full):
-    sampling = AdaptiveConfig(change_backend="pelt" if full else "none")
+def _engine_options(full, profile="baseline"):
+    if profile not in ("baseline", "calibrated"):
+        raise ValueError("Unknown benchmark profile")
+    tuned = profile == "calibrated"
+    sampling = AdaptiveConfig(change_backend="pelt" if full else "none",
+                              seasonal_period_samples=12 if tuned else 0,
+                              scale_floor=0.05 if tuned else 0.0,
+                              change_penalty=30.0 if tuned else 10.0)
     options = dict(sensor_health=SensorHealthConfig(), adaptive=sampling,
                    contextual=ContextualConfig(sampling=sampling,
-                       relationships=(("B", ("A",)),) if full else ()),
+                       relationships=(("B", ("A",)),) if full else (),
+                       flatline_range_fraction=0.25 if tuned else 1.0,
+                       flatline_min_windows=3 if tuned else 1,
+                       flatline_sliding_reference=tuned),
                    assessment=AssessmentConfig())
     if full:
-        options.update(multivariate=MultivariateConfig(sampling=sampling, groups=(("A", "B"),)),
-                       patterns=PatternConfig(sampling=sampling, tags=("B",)))
+        options.update(multivariate=MultivariateConfig(sampling=sampling, groups=(("A", "B"),),
+                       forest_features="principal_coordinates" if tuned else "raw"),
+                       patterns=PatternConfig(sampling=sampling, tags=("B",),
+                       distance_multiplier=1.5 if tuned else 1.0,
+                       min_consecutive=3 if tuned else 2,
+                       report_window_centers=tuned))
     return options
 
 
-def run_benchmark(seed=42, repeats=1, full=False):
+def run_benchmark(seed=42, repeats=1, full=False, profile="baseline"):
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be positive")
     if tracemalloc.is_tracing():
         raise RuntimeError("Run benchmark without an existing tracemalloc session")
-    options = _engine_options(full)
+    options = _engine_options(full, profile)
     methods = list(METHODS)+list(ASSESSMENTS)
     if not full:
         methods = [m for m in methods if m not in {
@@ -231,7 +244,7 @@ def run_benchmark(seed=42, repeats=1, full=False):
             packages[name] = version(name)
         except PackageNotFoundError:
             packages[name] = None
-    return {"schema_version": 1, "seed": seed, "full": full, "repeats": repeats,
+    return {"schema_version": 1, "profile": profile, "seed": seed, "full": full, "repeats": repeats,
             "reference_points_per_tag": REFERENCE_POINTS, "current_points_per_tag": CURRENT_POINTS,
             "cadence_seconds": CADENCE, "python": platform.python_version(),
             "platform": platform.platform(), "packages": packages, "scenarios": results,
@@ -249,9 +262,10 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--profile", choices=("baseline", "calibrated"), default="baseline")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
-    payload = json.dumps(run_benchmark(args.seed, args.repeats, args.full), indent=2, allow_nan=False)
+    payload = json.dumps(run_benchmark(args.seed, args.repeats, args.full, args.profile), indent=2, allow_nan=False)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(payload+"\n", encoding="utf-8")
