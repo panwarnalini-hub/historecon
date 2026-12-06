@@ -118,6 +118,10 @@ Optional evidence fusion and conflict-aware investigation priorities are describ
 
 Run reproducible synthetic detector benchmarks using the [benchmarking guide](docs/benchmarking.md). CI publishes measured JSON and summary results; synthetic performance is not production accuracy.
 
+## Algorithm calibration and reliability (development)
+
+Opt-in calibration alternatives and paired multi-seed evaluation are described in [reliability guidance](docs/reliability.md).
+
 ## Input schema
 
 Each observation is a mapping or record with:
