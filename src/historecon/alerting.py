@@ -14,11 +14,12 @@ class AlertManager:
     alert while retaining its full event history.
     """
 
-    def __init__(self, event_path=None, distribution_shift_runs=3):
+    def __init__(self, event_path=None, distribution_shift_runs=3, event_store=None):
         if distribution_shift_runs < 1:
             raise ValueError("distribution_shift_runs must be >= 1")
         self.event_path = os.fspath(event_path) if event_path is not None else None
         self.distribution_shift_runs = int(distribution_shift_runs)
+        self.event_store = event_store
         self._events = self._load_events()
         self._alerts = {}
         self._rebuild()
@@ -185,6 +186,8 @@ class AlertManager:
                     previous["recovered_at"] = event["occurred_at"]
 
     def _load_events(self):
+        if self.event_store is not None:
+            return self.event_store.alert_events()
         if not self.event_path or not os.path.exists(self.event_path):
             return []
         events = []
@@ -203,6 +206,9 @@ class AlertManager:
         return events
 
     def _append(self, event):
+        if self.event_store is not None:
+            self.event_store.append_alert_event(event)
+            return
         if not self.event_path:
             return
         directory = os.path.dirname(os.path.abspath(self.event_path))
