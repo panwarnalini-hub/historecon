@@ -24,7 +24,7 @@ class DashboardConfig:
             raise ValueError("distribution_shift_runs must be >= 1 and recent_runs >= 2")
 
 
-def render_dashboard(records, output_path=None, config=None):
+def render_dashboard(records, output_path=None, config=None, deliveries=None):
     """Render monitoring snapshots as a self-contained HTML dashboard.
 
     Returns the HTML string. If output_path is supplied, writes it as UTF-8.
@@ -63,12 +63,23 @@ def render_dashboard(records, output_path=None, config=None):
         '<p class="empty">No model-monitor records yet. Run ModelMonitor.record(report) '
         'to populate the dashboard.</p>'
     )
+    delivery_rows = list(deliveries or [])
+    delivered = sum(item.get("status") == "DELIVERED" for item in delivery_rows)
+    failed = sum(item.get("status") == "FAILED" for item in delivery_rows)
+    gave_up = sum(item.get("status") == "GAVE_UP" for item in delivery_rows)
+    pending = failed
+    delivery_table = "".join(_delivery_row(item) for item in delivery_rows[-100:]) or (
+        "<tr><td colspan=\"6\">No notification delivery records.</td></tr>"
+    )
     transitions = "".join(_transition_row(row) for row in reversed(rows[-100:])) or (
         '<tr><td colspan="5">No reliability transitions recorded.</td></tr>'
     )
     html = _PAGE.replace("{{TOTAL}}", str(total)).replace("{{SHIFTED}}", str(shifted))
     html = html.replace("{{INSUFFICIENT}}", str(insufficient)).replace("{{WARNINGS}}", str(warning_count))
     html = html.replace("{{MODELS}}", cards).replace("{{TRANSITIONS}}", transitions)
+    html = html.replace("{{DELIVERED}}", str(delivered)).replace("{{FAILED}}", str(failed))
+    html = html.replace("{{GAVE_UP}}", str(gave_up)).replace("{{PENDING}}", str(pending))
+    html = html.replace("{{DELIVERY_ROWS}}", delivery_table)
     if output_path is not None:
         path = os.fspath(output_path)
         parent = os.path.dirname(os.path.abspath(path))
@@ -162,6 +173,17 @@ def _sparkline(values, label):
     return '<div class="spark"><small>{}</small>{}</div>'.format(escape(label), svg)
 
 
+def _delivery_row(item):
+    return "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+        escape(str(item.get("event_id", ""))),
+        escape(str(item.get("adapter", ""))),
+        escape(str(item.get("status", ""))),
+        escape(str(item.get("attempts", 0))),
+        escape(str(item.get("next_attempt_at") or "—")),
+        escape(str(item.get("error") or "—")),
+    )
+
+
 def _transition_row(row):
     transition = row.get("reliability_transition")
     if not transition:
@@ -234,6 +256,15 @@ table{width:100%;border-collapse:collapse;font-size:.84rem;margin-top:12px}th,td
 <div class="tile"><small>Insufficient calibration</small><strong>{{INSUFFICIENT}}</strong></div>
 <div class="tile"><small>Models with health warnings</small><strong>{{WARNINGS}}</strong></div>
 </div><h2>Model health</h2><div class="models">{{MODELS}}</div>
+<h2 style="margin-top:32px">Notification delivery health</h2>
+<div class="summary">
+<div class="tile"><small>Delivered</small><strong>{{DELIVERED}}</strong></div>
+<div class="tile"><small>Failed / retry scheduled</small><strong>{{FAILED}}</strong></div>
+<div class="tile"><small>Exhausted retries</small><strong>{{GAVE_UP}}</strong></div>
+<div class="tile"><small>Pending retries</small><strong>{{PENDING}}</strong></div>
+</div>
+<table><thead><tr><th>Event ID</th><th>Adapter</th><th>Status</th><th>Attempts</th><th>Next retry</th><th>Last error</th></tr></thead>
+<tbody>{{DELIVERY_ROWS}}</tbody></table>
 <h2 style="margin-top:32px">Recent reliability transitions</h2>
 <table><thead><tr><th>Recorded</th><th>Tag</th><th>Mode</th><th>Transition</th><th>RMSE</th></tr></thead>
 <tbody>{{TRANSITIONS}}</tbody></table>

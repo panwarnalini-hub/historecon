@@ -99,10 +99,13 @@ class ModelMonitor:
             acknowledged_at=acknowledged_at,
         )
 
-    def render_dashboard(self, output_path=None, config=None):
-        """Render current monitoring history as a self-contained HTML dashboard."""
+    def render_dashboard(self, output_path=None, config=None, notification_dispatcher=None):
+        """Render model health and, optionally, notification delivery health."""
         from .dashboard import render_dashboard
-        return render_dashboard(self._records, output_path=output_path, config=config)
+        deliveries = notification_dispatcher.deliveries() if notification_dispatcher else None
+        return render_dashboard(
+            self._records, output_path=output_path, config=config, deliveries=deliveries
+        )
 
     def history(self, tag=None, operating_mode_key=None):
         """Return recorded snapshots, optionally filtered by model identity."""

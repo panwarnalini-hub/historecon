@@ -67,3 +67,26 @@ def test_dashboard_writes_self_contained_html_file(tmp_path):
     assert target.read_text(encoding="utf-8") == html
     assert "<!doctype html>" in html.lower()
     assert "<script" not in html.lower()
+
+
+def test_dashboard_includes_notification_delivery_health():
+    monitor = ModelMonitor()
+    monitor.record(_report("TRUSTWORTHY", 1, 0.2, 0.95))
+    dispatcher = type("DispatcherView", (), {
+        "deliveries": lambda self: [
+            {"event_id": "evt-1", "adapter": "slack", "status": "DELIVERED",
+             "attempts": 1, "delivered_at": "2026-01-01T00:00:00Z"},
+            {"event_id": "evt-2", "adapter": "microsoft-teams", "status": "FAILED",
+             "attempts": 2, "next_attempt_at": "2026-01-01T00:01:00Z",
+             "error": "timeout"},
+            {"event_id": "evt-3", "adapter": "webhook", "status": "GAVE_UP",
+             "attempts": 5, "error": "HTTP 500"},
+        ]
+    })()
+    html = monitor.render_dashboard(notification_dispatcher=dispatcher)
+    assert "Notification delivery health" in html
+    assert "microsoft-teams" in html
+    assert "evt-1" in html
+    assert "evt-2" in html
+    assert "evt-3" in html
+    assert "GAVE_UP" in html
