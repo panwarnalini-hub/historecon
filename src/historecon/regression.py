@@ -179,6 +179,7 @@ def regression_analysis(current, historical, config):
                     "prediction_interval_radius_at_minimum_load": interval_radius,
                     "prediction_interval_method": "load_local_walk_forward_error_quantile",
                     "model_validation": validation,
+                    "model_reliability_status": validations[-1]["model_reliability_status"],
                     "baseline_point_count": len(points),
                     "current_deviation_point_count": len(window),
                     "operating_mode_key": key[1],
