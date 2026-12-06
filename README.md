@@ -2,7 +2,7 @@
 
 **Explainable diagnostics for industrial time-series data.**
 
-Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, and time-correlated failures across tags.
+Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
 
 It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Pandas support is optional.
 
@@ -25,23 +25,22 @@ pip install "historecon[pandas]"
 ```python
 from historecon import DiagnosticConfig, DiagnosticEngine
 
-observations = [
-    {"tag": "PUMP_101", "timestamp": "2026-12-01T06:00:00Z", "value": None, "status": "Bad Input"},
-    {"tag": "PUMP_101", "timestamp": "2026-12-01T06:05:00Z", "value": None, "status": "Bad Input"},
-    {"tag": "PUMP_102", "timestamp": "2026-12-01T06:00:00Z", "value": None, "status": "Bad Input"},
+current = [
+    {"tag": "PUMP_101", "timestamp": "2026-12-01T06:00:00Z", "value": 15.2, "status": "Good"},
 ]
-config = DiagnosticConfig(
-    bad_statuses={"bad input", "bad", "bad quality"},
-    stale_after_seconds=900,
-    frozen_after_seconds=1800,
-    frozen_min_points=4,
-    correlation_window_seconds=300,
-)
-report = DiagnosticEngine(config).analyze(observations)
+historical = [
+    {"tag": "PUMP_101", "timestamp": "2026-11-30T06:00:00Z", "value": 10.0, "status": "Good"},
+    {"tag": "PUMP_101", "timestamp": "2026-11-29T06:00:00Z", "value": 10.1, "status": "Good"},
+    # Supply enough representative historical points for each tag.
+]
+config = DiagnosticConfig(baseline_min_points=20, baseline_z_threshold=3.5)
+report = DiagnosticEngine(config).analyze(current, baseline_data=historical)
 for finding in report.findings:
     print(finding.diagnostic_type, finding.affected_tags)
     print(finding.evidence, finding.recommended_action)
 ```
+
+The baseline is supplied separately from current observations. Historecon does not use the current diagnostic window to build its own reference.
 
 ## Input schema
 
@@ -61,19 +60,70 @@ Each observation is a mapping or record with:
 
 Additional fields are ignored. Original input status is retained in finding evidence.
 
-## Capabilities in 0.1.0
+## Capabilities
 
 - Configurable known-good, bad, questionable, communication, equipment and access status labels.
-- Bad-quality event and recurrence summaries.
+- Named source-specific status profiles with explicit category and routing overrides.
+- Bounded status incidents with per-tag timelines and event counts.
 - Stale-series detection using per-observation sampling interval or global configuration.
 - Frozen-value detection on recorded numeric observations only.
-- Basic noise detection using configurable population standard deviation.
+- Basic variability detection using configurable population standard deviation.
 - Engineering range violations when limits are supplied.
 - Rate-of-change detection when a threshold is configured.
-- Cross-tag bad-quality correlation using a configurable time window.
+- Cross-tag status correlation using anchored time windows.
+- Historical baseline deviation using per-tag median and robust spread (MAD, with IQR fallback).
 - Suggested investigation ownership and evidence attached to every finding.
 
-The initial status catalogue is intentionally conservative. Unrecognised labels are `UNKNOWN`; users should supply source-specific mappings. Alarm labels are not automatically classified as bad quality.
+Unrecognised status labels are `UNKNOWN`; users should supply source-specific mappings. Alarm labels are not automatically classified as bad quality.
+
+## Source-specific status profiles
+
+Use a named profile when a historian, gateway, or application has its own status vocabulary. Only labels explicitly mapped are classified by the profile; unlisted labels remain `UNKNOWN`.
+
+```python
+from historecon import DiagnosticConfig, DiagnosticEngine, StatusProfile
+from historecon.models import StatusCategory
+
+profile = StatusProfile(
+    name="plant-historian",
+    mappings={
+        "Vendor Comm Lost": StatusCategory.COMMUNICATION_FAILURE,
+        "Sensor Input Invalid": StatusCategory.BAD_QUALITY,
+    },
+    owner_overrides={"COMMUNICATION_FAILURE": "INTEGRATION_TEAM"},
+)
+config = DiagnosticConfig(status_profile=profile, incident_gap_seconds=300)
+report = DiagnosticEngine(config).analyze(current)
+```
+
+Status events for each tag and category are split into incidents when the next event falls outside the configured window measured from the first event in that incident. This prevents a long chain of nearby events from stretching one incident indefinitely.
+
+## Historical baselines
+
+Call `analyze(current_data, baseline_data=historical_data)` to compare current values with an independent historical reference.
+
+- Baselines are calculated independently per tag.
+- The default minimum is 20 eligible historical points.
+- The center is the historical median.
+- Spread is estimated using median absolute deviation (MAD), with an interquartile-range fallback.
+- If historical spread is zero, a non-zero deviation is flagged only when it meets the configured absolute-deviation tolerance.
+- Only recorded numeric observations with `GOOD` or missing status are eligible for the baseline and current comparison. Known bad, questionable, unknown and interpolated observations are excluded.
+- Consecutive deviations are grouped into bounded incidents.
+
+Example configuration:
+
+```python
+config = DiagnosticConfig(
+    baseline_min_points=20,
+    baseline_z_threshold=3.5,
+    baseline_min_deviation=0.5,
+    baseline_zero_spread_tolerance=0.5,
+    baseline_incident_gap_seconds=300,
+)
+report = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)
+```
+
+The robust score is a screening statistic, not a probability or proof of abnormal equipment. Choose a representative historical period; operating modes, setpoint changes, seasonality, maintenance and process transitions can make a single baseline misleading. Time-of-day and operating-mode baselines are not yet implemented.
 
 ## Pandas
 
@@ -81,33 +131,12 @@ The initial status catalogue is intentionally conservative. Unrecognised labels 
 import pandas as pd
 from historecon import DiagnosticEngine
 
-df = pd.read_csv("historian_export.csv")
-report = DiagnosticEngine().analyze(df)
+current_df = pd.read_csv("current.csv")
+history_df = pd.read_csv("history.csv")
+report = DiagnosticEngine().analyze(current_df, baseline_data=history_df)
 ```
 
 Pandas is imported only when a DataFrame is passed.
-
-## Configuration
-
-```python
-from historecon import DiagnosticConfig
-
-config = DiagnosticConfig(
-    good_statuses={"good", "no alarm"},
-    bad_statuses={"bad", "bad input", "bad quality", "comm fail"},
-    questionable_statuses={"doubtful", "questionable"},
-    stale_after_seconds=3600,
-    frozen_after_seconds=7200,
-    frozen_min_points=5,
-    frozen_tolerance=0.0,
-    noisy_min_points=5,
-    noisy_stddev_threshold=10.0,
-    rate_of_change_threshold=50.0,
-    correlation_window_seconds=300,
-)
-```
-
-Status labels are case-insensitive for matching, but raw labels are preserved. Avoid placing unlike source states into one category without checking historian/vendor semantics.
 
 ## Findings
 
@@ -119,10 +148,12 @@ Confidence describes strength of the observed pattern, not certainty about root 
 
 - Frozen detection needs suitable recorded values and enough observations. Interpolated data is excluded when `is_recorded=False`.
 - A flat signal may be legitimate. Historecon reports a flatline pattern, not a confirmed failed sensor.
+- Historical baseline quality depends on representative reference data and explicit quality labels.
+- A single baseline does not account for operating modes, time-of-day seasonality or known process transitions.
 - Stale detection needs a meaningful expected sampling interval.
 - Cross-tag correlation indicates temporal coincidence, not causation.
 - Source-specific status mappings must be configured by the user.
-- The first release uses in-memory processing. Large-scale Spark/Polars adapters and persistence integrations are future work.
+- Processing is currently in-memory. Large-scale Spark/Polars adapters and persistence integrations are future work.
 
 ## Development
 
