@@ -159,6 +159,11 @@ class AvevaPIProfile:
                 "Confirm engineering units, scaling, configured limits and actual operating conditions against the source.", (), 30)
             add("RECORDED_EVENT_CHECK", "PI_OR_INTEGRATION",
                 "Compare recorded PI events with interpolated values and upstream measurements.", (), 20)
+        elif kind == "TEMPORAL_PATTERN_ANOMALY":
+            add("HISTORICAL_PATTERN_COMPARISON", "OPERATIONS",
+                "Compare the flagged sequence with its closest historical match and verify the operating state.", (), 50)
+            add("PATTERN_SAMPLING_VALIDITY", "PI_OR_INTEGRATION",
+                "Check regular sampling, interpolation and archived events before attributing the waveform change to equipment.", (), 30)
         elif kind in ("PCA_RECONSTRUCTION_ANOMALY", "ISOLATION_FOREST_ANOMALY"):
             add("JOINT_SENSOR_BEHAVIOUR", "OPERATIONS",
                 "Compare the group against representative operating states and inspect independent sensor measurements.", (), 50)
