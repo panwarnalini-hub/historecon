@@ -1,13 +1,14 @@
 """Optional PostgreSQL persistence for alert events and notification delivery state."""
 import json
+from contextlib import contextmanager
 
 
 class PostgresEventStore:
     """Shared PostgreSQL event/delivery store.
 
     Requires the optional 'postgres' extra. Each operation uses a short transaction;
-    individual writes are durable. Competing lifecycle writers and delivery
-    dispatchers require external coordination.
+    delivery attempts use per-key transaction advisory locks. Competing alert
+    lifecycle writers still require external coordination.
     """
 
     def __init__(self, dsn, connect_timeout=10):
@@ -71,16 +72,48 @@ class PostgresEventStore:
 
     def upsert_delivery(self, delivery):
         with self._connect() as conn:
-            conn.execute(
-                """INSERT INTO historecon_notification_deliveries
-                   (delivery_key, event_id, adapter, status, next_attempt_at, payload)
-                   VALUES (%s, %s, %s, %s, %s, %s::jsonb)
-                   ON CONFLICT (delivery_key) DO UPDATE SET
-                   status=EXCLUDED.status, next_attempt_at=EXCLUDED.next_attempt_at,
-                   updated_at=NOW(), payload=EXCLUDED.payload""",
-                (delivery["delivery_key"], delivery["event_id"], delivery["adapter"],
-                 delivery["status"], delivery.get("next_attempt_at"), json.dumps(delivery)),
-            )
+            self._upsert_delivery(conn, delivery)
+
+    @staticmethod
+    def _upsert_delivery(conn, delivery):
+        conn.execute(
+            """INSERT INTO historecon_notification_deliveries
+               (delivery_key, event_id, adapter, status, next_attempt_at, payload)
+               VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+               ON CONFLICT (delivery_key) DO UPDATE SET
+               status=EXCLUDED.status, next_attempt_at=EXCLUDED.next_attempt_at,
+               updated_at=NOW(), payload=EXCLUDED.payload""",
+            (delivery["delivery_key"], delivery["event_id"], delivery["adapter"],
+             delivery["status"], delivery.get("next_attempt_at"), json.dumps(delivery)),
+        )
+
+    @contextmanager
+    def claim_delivery(self, delivery_key):
+        """Try a per-delivery transaction lock and read the latest committed state.
+
+        Yields None if another worker owns the lock, otherwise a pair of
+        (previous delivery or None, persist callback). A caller must finish
+        the bounded network attempt and persist its outcome inside this context.
+        PostgreSQL releases the lock on commit, rollback or connection loss.
+        """
+        with self._connect() as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            acquired = conn.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                ("historecon:delivery:" + delivery_key,),
+            ).fetchone()[0]
+            if not acquired:
+                yield None
+                return
+            row = conn.execute(
+                "SELECT payload FROM historecon_notification_deliveries WHERE delivery_key = %s",
+                (delivery_key,),
+            ).fetchone()
+            def persist(delivery):
+                if delivery["delivery_key"] != delivery_key:
+                    raise ValueError("Cannot persist a different delivery under this claim")
+                self._upsert_delivery(conn, delivery)
+            yield (row[0] if row else None, persist)
 
     def deliveries(self):
         with self._connect() as conn:
