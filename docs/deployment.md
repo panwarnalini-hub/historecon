@@ -25,7 +25,7 @@ Use `HistoreconSettings.from_env()` to load and validate these values in an appl
 
 `PostgresEventStore` is an optional persistence adapter for alert lifecycle events and notification delivery records. Call `initialize()` during deployment/migration setup, not on every request. It creates the required tables and indexes. Use a least-privilege database role and TLS when connecting across hosts.
 
-The adapter provides durable event append/read and delivery upsert/read operations. The application must use the same database for all workers that share delivery state. PostgreSQL transactions coordinate writes across processes; webhook delivery remains at-least-once, so receivers should honour the event idempotency key. A crash after remote acceptance but before recording success can cause a retry.
+The adapter provides durable event append/read and delivery upsert/read operations. The application must use the same database for all workers that share delivery state. PostgreSQL transactions make individual writes durable but do not atomically claim deliveries or coordinate alert lifecycle decisions. Use exactly one active dispatcher per delivery ledger and one alert writer per stream. Webhook delivery remains at-least-once, so receivers should honour the event idempotency key. A crash after remote acceptance but before recording success can cause a retry.
 
 The existing JSONL implementations remain suitable for local, single-process use. Do not share JSONL files between multiple worker processes or hosts.
 
@@ -34,16 +34,18 @@ The existing JSONL implementations remain suitable for local, single-process use
 Set `POSTGRES_PASSWORD` through your deployment secret manager, then:
 
 ```bash
-docker compose up --build
+docker compose up -d postgres
+# Build the worker after adding your application factory to the image.
+docker compose build worker
 ```
 
-The Compose file demonstrates PostgreSQL health checks and worker restart policy. The generic package worker entry point is intentionally not a self-configuring alert source: applications must construct their diagnostic pipeline, configure webhook adapters, and supply the alert event source. Use the `NotificationRetryWorker` API from that application entry point.
+The worker requires an application factory installed in its image and HISTORECON_APP_FACTORY set to its import path; the example does not run a complete pipeline by itself. The Compose file demonstrates PostgreSQL health checks and worker restart policy. The generic package worker entry point is intentionally not a self-configuring alert source: applications must construct their diagnostic pipeline, configure webhook adapters, and supply the alert event source. Use the `NotificationRetryWorker` API from that application entry point.
 
 ## Continuous and scheduled execution
 
 For a continuous worker, run `NotificationRetryWorker.run_forever(stop_event=...)` under a process supervisor (Docker, systemd, Kubernetes). Handle SIGTERM by setting a threading event and allow the current cycle to finish.
 
-For scheduled execution, invoke `run_once()` from cron, a platform scheduler, or an orchestrator task. Ensure only one scheduled invocation overlaps when using JSONL. With PostgreSQL, multiple processes can share persisted state, but remote webhook delivery is still at-least-once.
+For scheduled execution, invoke `run_once()` from cron, a platform scheduler, or an orchestrator task. Ensure only one scheduled invocation overlaps when using JSONL. With PostgreSQL, processes can read shared persisted state, but competing dispatchers are not supported. Use one active dispatcher and ensure scheduled executions do not overlap.
 
 ## Operational signals
 
