@@ -56,7 +56,7 @@ Each observation is a mapping or record with:
 | `engineering_min` | no | Optional lower engineering limit |
 | `engineering_max` | no | Optional upper engineering limit |
 | `source` | no | Optional source/interface identifier |
-| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |\n| `operating_mode` | no | Operating state label used to segment historical baselines, e.g. `LOW_LOAD` or `HIGH_LOAD` |
+| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |\n| `operating_mode` | no | Optional categorical operating state, e.g. `RUNNING` or `RECIRCULATION_ON` |\n| `operating_load` | no | Optional numeric load/context value used for continuous load-band segmentation (keep units consistent per tag) |
 
 Additional fields are ignored. Original input status is retained in finding evidence.
 
@@ -71,7 +71,7 @@ Additional fields are ignored. Original input status is retained in finding evid
 - Engineering range violations when limits are supplied.
 - Rate-of-change detection when a threshold is configured.
 - Cross-tag status correlation using anchored time windows.
-- Historical baseline deviation using per-tag and per-operating-mode median and robust spread (MAD, with IQR fallback).
+- Historical baseline deviation segmented by tag, operating mode and configurable continuous-load bands, using median and robust spread (MAD, with IQR fallback).
 - Suggested investigation ownership and evidence attached to every finding.
 
 Unrecognised status labels are `UNKNOWN`; users should supply source-specific mappings. Alarm labels are not automatically classified as bad quality.
@@ -123,7 +123,7 @@ config = DiagnosticConfig(
 report = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)
 ```
 
-The robust score is a screening statistic, not a probability or proof of abnormal equipment. If `operating_mode` is supplied, each tag is compared only with historical observations carrying the same mode label (matching is case-insensitive). Historecon deliberately does not fall back to a pooled tag baseline when a mode has insufficient history; it skips that comparison instead of mixing unlike operating states.\n\nExample: derive a stable mode label from process context (such as a validated load band or equipment state) and include it on both current and historical rows:\n\n```python\ncurrent_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-12-01T06:00:00Z\", \"value\": 120.0,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n]\nhistorical_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-11-30T06:00:00Z\", \"value\": 118.5,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n    # Include enough representative HIGH_LOAD points for this tag.\n]\nreport = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)\n```\n\nYou can use a composite label when several dimensions define a state, for example `HIGH_LOAD|RECIRCULATION_ON`. Historecon does not infer operating modes from raw process values: derive and validate those labels in your data preparation layer. Separate mode baselines still do not account for time-of-day seasonality or continuous load variation within a mode.
+The robust score is a screening statistic, not a probability or proof of abnormal equipment. When `operating_load` is provided, the default `baseline_load_band_width=5.0` groups numeric loads into half-open bands such as [40, 45) and [45, 50). Load units are defined by your input data; use consistent units for a given tag in current and historical data. Each comparison requires the same tag, categorical mode and load band. Historecon does not fall back to neighbouring or pooled load bands when history is insufficient. Set `baseline_load_band_width=None` to disable load segmentation. If `operating_mode` is supplied, each tag is compared only with historical observations carrying the same mode label (matching is case-insensitive). Historecon deliberately does not fall back to a pooled tag baseline when a mode has insufficient history; it skips that comparison instead of mixing unlike operating states.\n\nExample: derive a stable mode label from process context (such as a validated load band or equipment state) and include it on both current and historical rows:\n\n```python\ncurrent_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-12-01T06:00:00Z\", \"value\": 120.0,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n]\nhistorical_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-11-30T06:00:00Z\", \"value\": 118.5,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n    # Include enough representative HIGH_LOAD points for this tag.\n]\nreport = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)\n```\n\nYou can use a composite label when several dimensions define a state, for example `HIGH_LOAD|RECIRCULATION_ON`. Historecon does not infer operating modes from raw process values: derive and validate those labels in your data preparation layer. Load bands approximate continuous conditioning; they do not interpolate between load values or model trends within a band. Narrower bands increase specificity but require more history. Wider bands provide more samples but may mix different operating behaviour. A regression-based conditional baseline is a possible later extension.
 
 ## Pandas
 
@@ -149,7 +149,7 @@ Confidence describes strength of the observed pattern, not certainty about root 
 - Frozen detection needs suitable recorded values and enough observations. Interpolated data is excluded when `is_recorded=False`.
 - A flat signal may be legitimate. Historecon reports a flatline pattern, not a confirmed failed sensor.
 - Historical baseline quality depends on representative reference data and explicit quality labels.
-- Mode-specific baselines require reliable `operating_mode` labels on both current and historical observations; labels are not inferred.\n- A categorical mode does not model continuous variation within a mode, time-of-day seasonality or all known process transitions.
+- Mode-specific baselines require reliable `operating_mode` labels on both current and historical observations; labels are not inferred.\n- Load-band baselines require a numeric `operating_load` value with consistent units on both current and historical observations. Missing load is treated as its own unsegmented group; it is never mixed with a numeric load band.\n- Load bands do not model within-band trends, time-of-day seasonality or all process transitions.
 - Stale detection needs a meaningful expected sampling interval.
 - Cross-tag correlation indicates temporal coincidence, not causation.
 - Source-specific status mappings must be configured by the user.
