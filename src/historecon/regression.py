@@ -43,10 +43,7 @@ def regression_analysis(current, historical, config):
             })
             continue
 
-        # Deterministic interleaved holdout avoids evaluating only the fitted data.
-        train = [(a, b) for i, (a, b) in enumerate(zip(x, y)) if i % 5 != 0]
-        holdout = [(a, b) for i, (a, b) in enumerate(zip(x, y)) if i % 5 == 0]
-        validation = _validate_models(train, holdout, config)
+        validation, calibration_errors = _time_aware_validate(points, config)
         validations.append({
             "tag": key[0],
             "operating_mode_key": key[1],
@@ -60,6 +57,12 @@ def regression_analysis(current, historical, config):
         if model is None:
             continue
         residuals = [value - _predict(model, load) for load, value in zip(x, y)]
+        interval_radius = _conformal_radius(calibration_errors, config.baseline_regression_prediction_interval_coverage)
+        if interval_radius is None:
+            validations[-1]["prediction_interval_status"] = "INSUFFICIENT_CALIBRATION"
+        else:
+            validations[-1]["prediction_interval_status"] = "CALIBRATED_FROM_WALK_FORWARD_ERRORS"
+            validations[-1]["prediction_interval_radius"] = interval_radius
         residual_center = median(residuals)
         residual_scale, scale_method = _scale(residuals, residual_center)
         load_min, load_max = min(x), max(x)
@@ -72,22 +75,27 @@ def regression_analysis(current, historical, config):
             predicted = _predict(model, load)
             residual = float(row.value) - predicted
             centered_residual = residual - residual_center
+            interval_lower = predicted - interval_radius if interval_radius is not None else None
+            interval_upper = predicted + interval_radius if interval_radius is not None else None
+            outside_interval = (interval_radius is not None and (float(row.value) < interval_lower or float(row.value) > interval_upper))
             if residual_scale > 0:
                 score = abs(centered_residual) / residual_scale
                 anomalous = (
-                    score >= config.baseline_regression_z_threshold
+                    outside_interval
+                    and score >= config.baseline_regression_z_threshold
                     and abs(centered_residual) >= config.baseline_regression_min_deviation
                 )
             else:
                 score = None
                 anomalous = (
-                    abs(centered_residual) >= max(
+                    outside_interval
+                    and abs(centered_residual) >= max(
                         config.baseline_regression_min_deviation,
                         config.baseline_regression_zero_spread_tolerance,
                     ) and abs(centered_residual) > 0
                 )
             if anomalous:
-                deviations.append((row, predicted, residual, centered_residual, score))
+                deviations.append((row, predicted, residual, centered_residual, score, interval_lower, interval_upper, outside_interval))
 
         windows, active = [], []
         for item in deviations:
@@ -109,6 +117,8 @@ def regression_analysis(current, historical, config):
                 evidence={
                     "baseline_method": "ordinary_least_squares_with_robust_residual_screening" if degree == 1 else "quadratic_least_squares_with_robust_residual_screening",
                     "selected_model_degree": degree,
+                    "prediction_interval_coverage": config.baseline_regression_prediction_interval_coverage,
+                    "prediction_interval_radius": interval_radius,
                     "model_validation": validation,
                     "baseline_point_count": len(points),
                     "current_deviation_point_count": len(window),
@@ -133,6 +143,9 @@ def regression_analysis(current, historical, config):
                             "residual": item[2],
                             "centered_residual": item[3],
                             "robust_z_score": item[4],
+                            "prediction_interval_lower": item[5],
+                            "prediction_interval_upper": item[6],
+                            "outside_prediction_interval": item[7],
                         } for item in window
                     ],
                     "minimum_z_score": config.baseline_regression_z_threshold,
@@ -146,6 +159,108 @@ def regression_analysis(current, historical, config):
                 recommended_action="Review residuals, model validation metrics, operating mode, setpoints and process context before attributing cause.",
             ))
     return findings, validations
+
+
+
+def _time_aware_validate(points, config):
+    """Expanding-window walk-forward validation; no future rows train past predictions."""
+    pairs = [(float(row.operating_load), float(row.value)) for row in points]
+    n = len(pairs)
+    initial = max(10, int(n * 0.5))
+    if n - initial < 6:
+        return ({
+            "validation_status": "INSUFFICIENT_TIME_HOLDOUT",
+            "holdout_point_count": n - initial,
+            "selected_degree": 1,
+            "holdout_strategy": "expanding_window_walk_forward",
+        }, [])
+
+    predictions = {1: [], 2: []}
+    fold_count = min(5, n - initial)
+    chunk = max(1, math.ceil((n - initial) / fold_count))
+    start = initial
+    while start < n:
+        end = min(n, start + chunk)
+        train = pairs[:start]
+        holdout = pairs[start:end]
+        for degree in (1, 2):
+            model = _fit_polynomial(train, degree)
+            if model is not None:
+                predictions[degree].extend([
+                    (load, actual, actual - _predict(model, load))
+                    for load, actual in holdout
+                ])
+        start = end
+
+    linear = predictions[1]
+    quadratic = predictions[2]
+    if len(linear) < 6:
+        return ({
+            "validation_status": "INSUFFICIENT_WALK_FORWARD_PREDICTIONS",
+            "holdout_point_count": len(linear),
+            "selected_degree": 1,
+            "holdout_strategy": "expanding_window_walk_forward",
+        }, [])
+
+    lm = _metrics([v for _, v, _ in linear], [r for _, _, r in linear])
+    qm = _metrics([v for _, v, _ in quadratic], [r for _, _, r in quadratic]) if len(quadratic) == len(linear) else None
+    selected = 1
+    nonlinear = "NOT_SUPPORTED"
+    if qm:
+        improvement = _relative_improvement(lm["rmse"], qm["rmse"])
+        if improvement >= config.baseline_regression_nonlinear_improvement:
+            selected, nonlinear = 2, "QUADRATIC_IMPROVES_WALK_FORWARD"
+        else:
+            nonlinear = "NO_MATERIAL_QUADRATIC_IMPROVEMENT"
+
+    selected_predictions = predictions[selected]
+    errors = [abs(r) for _, _, r in selected_predictions]
+    selected_metrics = _metrics([v for _, v, _ in selected_predictions], [r for _, _, r in selected_predictions])
+    residual_groups = _split_residuals_by_load(
+        [(load, actual) for load, actual, _ in linear],
+        [r for _, _, r in linear],
+    )
+    low_scale = _scale(residual_groups[0], median(residual_groups[0]))[0] if residual_groups[0] else None
+    high_scale = _scale(residual_groups[1], median(residual_groups[1]))[0] if residual_groups[1] else None
+    ratio = None
+    heteroscedastic = None
+    if low_scale is not None and high_scale is not None:
+        ratio = max(low_scale, high_scale) / max(min(low_scale, high_scale), 1e-12)
+        heteroscedastic = ratio >= config.baseline_regression_variance_ratio_threshold
+
+    status = "ACCEPTABLE_WALK_FORWARD_FIT"
+    if selected_metrics["r_squared"] is not None and selected_metrics["r_squared"] < config.baseline_regression_min_r_squared:
+        status = "WEAK_WALK_FORWARD_FIT"
+    if heteroscedastic:
+        status = "RESIDUAL_VARIANCE_CHANGES_WITH_LOAD"
+    return ({
+        "validation_status": status,
+        "holdout_strategy": "expanding_window_walk_forward",
+        "walk_forward_prediction_count": len(selected_predictions),
+        "linear_walk_forward_rmse": lm["rmse"],
+        "linear_walk_forward_r_squared": lm["r_squared"],
+        "quadratic_walk_forward_rmse": qm["rmse"] if qm else None,
+        "quadratic_walk_forward_r_squared": qm["r_squared"] if qm else None,
+        "quadratic_relative_rmse_improvement": _relative_improvement(lm["rmse"], qm["rmse"]) if qm else None,
+        "nonlinearity_assessment": nonlinear,
+        "selected_degree": selected,
+        "selected_model_walk_forward_rmse": selected_metrics["rmse"],
+        "selected_model_walk_forward_r_squared": selected_metrics["r_squared"],
+        "low_load_residual_robust_scale": low_scale,
+        "high_load_residual_robust_scale": high_scale,
+        "high_to_low_residual_scale_ratio": ratio,
+        "heteroscedasticity_suspected": heteroscedastic,
+        "variance_assessment_note": "Exploratory robust-scale comparison across load halves; not a formal statistical test.",
+    }, errors)
+
+
+def _conformal_radius(errors, coverage):
+    if not errors:
+        return None
+    ordered = sorted(errors)
+    # Finite-sample split-conformal-style order statistic.
+    rank = min(len(ordered), max(1, math.ceil((len(ordered) + 1) * coverage)))
+    return ordered[rank - 1]
 
 
 def _validate_models(train, holdout, config):
