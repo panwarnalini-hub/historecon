@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "historecon"
-version = "0.3.0"
+version = "0.4.0"
 description = "Explainable diagnostics for industrial time-series data"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -38,6 +38,9 @@ statistics = ["ruptures>=1.1.9"]
 ml = ["numpy>=1.23", "scikit-learn>=1.2"]
 patterns = ["stumpy>=1.12,<2", "numpy>=1.23"]
 dev = ["pytest>=7", "build>=1", "ruff>=0.5", "twine>=5"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/.external-data", "/external-results.json", "/industrial-results.json", "/benchmark-results.json", "/reliability-results.json"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/historecon"]
