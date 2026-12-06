@@ -6,7 +6,8 @@ class PostgresEventStore:
     """Shared PostgreSQL event/delivery store.
 
     Requires the optional 'postgres' extra. Each operation uses a short transaction;
-    the database is the coordination boundary for multiple worker processes.
+    individual writes are durable. Competing lifecycle writers and delivery
+    dispatchers require external coordination.
     """
 
     def __init__(self, dsn, connect_timeout=10):
