@@ -98,8 +98,8 @@ class AvevaPIProfile:
         def add(code, owner, action, evidence=(), priority=10):
             result.append(InvestigationHypothesis(code, owner, action, tuple(evidence), priority))
 
-        status_issue = kind == "BAD_QUALITY_EVENTS" or kind.startswith("STATUS_")
-        correlated = kind == "SIMULTANEOUS_STATUS_FAILURE"
+        status_issue = kind in ("BAD_QUALITY_EVENTS", "PERSISTENT_DATA_QUALITY_FAILURE", "SAMPLED_DATA_QUALITY_EVENT") or kind.startswith("STATUS_")
+        correlated = kind in ("SIMULTANEOUS_STATUS_FAILURE", "SIMULTANEOUS_PERSISTENT_QUALITY_FAILURE")
         if status_issue or correlated or kind == "STALE_DATA_GAP":
             if any(c.point_exists is False for c in metadata):
                 add("PI_POINT_REFERENCE", "PI_ADMIN",
@@ -140,7 +140,10 @@ class AvevaPIProfile:
                 "Compare the last known good recorded event with incident onset; retrieve earlier recorded history if unavailable.",
                 ("Earlier explicitly good recorded events available for %d of %d affected tags." % (known, len(tags)),),
                 15)
-        elif kind == "POSSIBLE_FROZEN_SIGNAL":
+        elif kind in ("POSSIBLE_FROZEN_SIGNAL", "INTERPOLATED_FLATLINE"):
+            if kind == "INTERPOLATED_FLATLINE":
+                add("RECORDED_EVENT_CHECK", "PI_OR_INTEGRATION",
+                    "Retrieve recorded events and verify sampling provenance before diagnosing a frozen sensor.", (), 90)
             stopped = any(c.process_running is False for c in metadata)
             compressed = any(c.compression_enabled is True for c in metadata)
             add("PROCESS_STABILITY", "OPERATIONS",
