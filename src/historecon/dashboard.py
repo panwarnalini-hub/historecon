@@ -86,6 +86,11 @@ def _warnings(history, config):
     coverage = metrics.get("empirical_interval_coverage")
     if target is not None and coverage is not None and coverage < target - config.calibration_coverage_tolerance:
         warnings.append("Empirical interval coverage is below target")
+    elif target is not None and coverage is not None and coverage < target:
+        warnings.append("Empirical interval coverage is approaching the configured lower tolerance")
+    count = metrics.get("calibration_observation_count", 0)
+    if metrics.get("prediction_interval_status") != "INSUFFICIENT_CALIBRATION" and count and count < 5:
+        warnings.append("Few current observations are available to assess interval coverage")
     if metrics.get("prediction_interval_status") == "INSUFFICIENT_CALIBRATION":
         warnings.append("Prediction interval calibration is unavailable")
     rmse_values = [
