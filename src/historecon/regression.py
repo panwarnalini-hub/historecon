@@ -63,7 +63,8 @@ def regression_analysis(current, historical, config):
             validations[-1]["prediction_interval_status"] = "INSUFFICIENT_CALIBRATION"
         else:
             validations[-1]["prediction_interval_status"] = "CALIBRATED_FROM_WALK_FORWARD_ERRORS"
-            validations[-1]["prediction_interval_radius"] = interval_radius
+            validations[-1]["prediction_interval_radius_at_minimum_load"] = interval_radius
+            validations[-1]["prediction_interval_method"] = "load_local_walk_forward_error_quantile"
         residual_center = median(residuals)
         residual_scale, scale_method = _scale(residuals, residual_center)
         load_min, load_max = min(x), max(x)
