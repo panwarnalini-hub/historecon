@@ -176,6 +176,37 @@ Relevant settings:
 The current quadratic candidate is intentionally modest: it detects a simple curved relationship, not arbitrary nonlinear dynamics. Holdout quality depends on historical coverage and operating conditions; walk-forward validation better respects chronology, but serial dependence, changing operating regimes and distribution shift can still weaken calibration. Prediction intervals are not formal guarantees under those conditions. Validate model diagnostics with domain knowledge before using them operationally.
 
 
+### Longitudinal model monitoring
+
+Use `ModelMonitor` to track model reliability transitions, validation metrics and observed prediction-interval calibration across successive calls to `analyze`. Monitoring is separate from the diagnostic engine: it does not retrain models, alter findings or persist data unless you explicitly provide a history path.
+
+```python
+from historecon import DiagnosticConfig, DiagnosticEngine, ModelMonitor
+
+engine = DiagnosticEngine(DiagnosticConfig(baseline_regression_enabled=True))
+monitor = ModelMonitor("monitoring/model-history.jsonl")
+
+report = engine.analyze(current_data, baseline_data=historical_data)
+snapshots = monitor.record(report, run_id="daily-2026-12-06")
+
+for snapshot in snapshots:
+    print(snapshot["tag"], snapshot["reliability_transition"])
+    print(snapshot["validation_metrics"])
+
+latest = monitor.latest("PUMP_101", "RUNNING")
+history = monitor.history(tag="PUMP_101")
+```
+
+The JSON Lines history file is append-only and can be reused by a new `ModelMonitor` instance on a later process run. If no path is supplied, records are kept only in memory for that monitor instance. Model identity is the tag plus operating-mode key; separate operating modes are tracked independently.
+
+Each snapshot records:
+- Previous and current reliability status, whether it changed, and a transition label such as `TRUSTWORTHY -> WEAK_FIT`.
+- Walk-forward RMSE, R-squared, prediction count and low/high-load residual robust scales.
+- Prediction-interval target coverage and calibration status.
+- Empirical interval coverage and mean interval width calculated from current observations for which an interval and observed value are both available.
+
+Empirical coverage is measured on the current analysis window, not on the walk-forward calibration sample. It is descriptive and can be noisy for small windows; it is not a guarantee of future coverage. Missing interval evidence remains `None`, not zero. Monitoring does not yet implement alerting, retention policies, concurrency-safe multi-writer storage, automatic drift remediation or retraining. For concurrent or distributed deployments, provide an external persistence/coordination layer rather than sharing a local JSONL file between writers.
+
 ## Pandas
 
 ```python
