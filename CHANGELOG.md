@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in evidence-linked sensor health assessments with overlapping detector families, scope and context matching, source-quality conflict checks, metadata qualifications and bounded comparisons.
+
 - Add optional STUMPY historical AB-join pattern screening with disjoint reference/calibration samples, cadence and provenance safeguards, nearest historical match evidence and bounded work.
 
 - Add optional PCA reconstruction-error and Isolation Forest sensor-group screening with chronological calibration, standardized inputs, sustained anomaly grouping, and separate historical range-excursion screening.
