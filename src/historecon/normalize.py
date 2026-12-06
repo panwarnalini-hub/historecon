@@ -34,6 +34,7 @@ def normalize_observations(data: Any) -> List[NormalizedObservation]:
                 raise TypeError(f"Observation at index {index} must be a mapping or record")
         if "tag" not in row or "timestamp" not in row:
             raise ValueError(f"Observation at index {index} requires 'tag' and 'timestamp'")
+        mode = row.get("operating_mode")
         result.append(NormalizedObservation(
             tag=str(row["tag"]),
             timestamp=_timestamp(row["timestamp"]),
@@ -44,6 +45,7 @@ def normalize_observations(data: Any) -> List[NormalizedObservation]:
             engineering_max=_optional_float(row.get("engineering_max")),
             source=None if row.get("source") is None else str(row.get("source")),
             is_recorded=bool(row.get("is_recorded", True)),
+            operating_mode=None if mode is None or str(mode).strip() == "" else str(mode).strip(),
         ))
     return sorted(result, key=lambda x: (x.tag, x.timestamp))
 
