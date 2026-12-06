@@ -5,7 +5,7 @@ from typing import List, Optional
 import math
 
 from .baseline import historical_baseline_findings
-from .regression import regression_baseline_findings
+from .regression import regression_analysis
 from .classifier import classify_status
 from .config import DiagnosticConfig
 from .models import DiagnosticReport, Finding, StatusCategory
@@ -48,10 +48,14 @@ class DiagnosticEngine:
             findings.extend(historical_baseline_findings(
                 observations, baseline_observations, self.config
             ))
+            regression_validations = []
             if self.config.baseline_regression_enabled:
-                findings.extend(regression_baseline_findings(
+                regression_findings, regression_validations = regression_analysis(
                     observations, baseline_observations, self.config
-                ))
+                )
+                findings.extend(regression_findings)
+            else:
+                regression_validations = []
 
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
@@ -68,6 +72,7 @@ class DiagnosticEngine:
                 "status_events": len(bad_events),
                 "baseline_observations": len(baseline_observations),
                 "baseline_tags": len({row.tag for row in baseline_observations}),
+                "regression_model_validation": regression_validations,
             },
         )
 
