@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -66,6 +66,15 @@ class DiagnosticEngine:
             else:
                 regression_validations = []
 
+        adaptive_summary = {}
+        if adaptive is not None:
+            from .adaptive import analyze_adaptive
+            adaptive_findings, eligibility = analyze_adaptive(
+                observations, baseline_observations, self.config, adaptive
+            )
+            findings.extend(adaptive_findings)
+            adaptive_summary = {"adaptive_statistics": eligibility}
+
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
         findings.sort(key=lambda f: (f.first_observed, f.diagnostic_type, f.affected_tags))
@@ -93,6 +102,7 @@ class DiagnosticEngine:
                 "regression_model_validation": regression_validations,
                 **intelligence_summary,
                 **health_summary,
+                **adaptive_summary,
             },
         )
 
