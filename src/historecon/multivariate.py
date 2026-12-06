@@ -22,6 +22,9 @@ class MultivariateConfig:
     trees: int = 100
     random_state: int = 42
     forest_features: str = "raw"
+    range_mode: str = "observed"
+    range_quantile: float = 0.99
+    dynamic_lags: int = 0
 
     def __post_init__(self):
         if not isinstance(self.sampling, AdaptiveConfig):
@@ -40,11 +43,19 @@ class MultivariateConfig:
         if type(self.random_state) is not int or not 0 <= self.random_state < 2**32:
             raise ValueError("Invalid random state")
         if (not isinstance(self.methods, tuple) or not self.methods
-                or any(m not in ("pca", "isolation_forest") for m in self.methods)
+                or any(m not in ("pca", "isolation_forest", "dynamic_pca") for m in self.methods)
                 or len(set(self.methods)) != len(self.methods)):
             raise ValueError("Select unique supported methods")
+        if self.range_mode not in ("observed", "calibrated"):
+            raise ValueError("Unsupported range mode")
+        if isinstance(self.range_quantile, bool) or not isinstance(self.range_quantile, (float,int)) or not 0.5 < self.range_quantile < 1:
+            raise ValueError("Invalid range quantile")
+        if type(self.dynamic_lags) is not int or not 0 <= self.dynamic_lags <= 8:
+            raise ValueError("dynamic_lags must be an integer from 0 to 8")
         if self.forest_features not in ("raw", "principal_coordinates"):
             raise ValueError("Unsupported forest feature representation")
+        if "dynamic_pca" in self.methods and not self.dynamic_lags:
+            raise ValueError("Dynamic PCA requires at least one lag")
         if not isinstance(self.groups, tuple):
             raise TypeError("groups must be a tuple")
         seen = set()
@@ -128,8 +139,25 @@ def analyze_multivariate(current, historical, config, settings):
             # reference-range excursions separately; do not mislabel them as
             # Isolation Forest scores or change the calibrated threshold.
             low, high = ref.min(axis=0), ref.max(axis=0)
-            outside = (cur < low) | (cur > high)
-            range_flags = outside.any(axis=1).astype(float)
+            if settings.range_mode == "calibrated":
+                # Training extrema, scaled excess beyond the box, calibrated
+                # jointly over all channels on held-out normal observations.
+                lo, hi = train.min(axis=0), train.max(axis=0)
+                def excess(a):
+                    return np.maximum(np.maximum(lo-a,a-hi),0)/scaler.scale_
+                calibration_excess = excess(ref[ntrain:]).max(axis=1)
+                range_limit = _quantile(calibration_excess.tolist(),settings.range_quantile)
+                cur_excess = excess(cur)
+                range_flags = (cur_excess.max(axis=1)>range_limit).astype(float)
+                outside = cur_excess>range_limit
+                low, high = lo-range_limit*scaler.scale_, hi+range_limit*scaler.scale_
+                entry["range_calibration"] = {"mode":"calibrated","score_limit":range_limit,
+                    "quantile":settings.range_quantile,
+                    "calibration_exceedance_fraction":float(np.mean(calibration_excess>range_limit))}
+            else:
+                outside = (cur < low) | (cur > high)
+                range_flags = outside.any(axis=1).astype(float)
+                entry["range_calibration"] = {"mode":"observed"}
             entry["reference_range_exceedance_count"] = int(range_flags.sum())
             for indices in _incidents(samples, range_flags, 0.5, settings):
                 affected = [tag for j, tag in enumerate(tags) if outside[indices, j].any()]
@@ -138,7 +166,7 @@ def analyze_multivariate(current, historical, config, settings):
                     {"sample_count": len(indices), "outside_reference_tags": affected,
                      "reference_ranges": {tag: [float(low[j]), float(high[j])]
                                           for j, tag in enumerate(tags)},
-                     "reference_count": len(reference)},
+                     "reference_count": len(reference), "range_calibration":entry["range_calibration"]},
                     "Check whether these measurements represent a new operating regime or a measurement issue; historical ranges are not engineering limits."))
             methods = []
             if "pca" in settings.methods:
@@ -166,6 +194,39 @@ def analyze_multivariate(current, historical, config, settings):
                                 -forest.score_samples(fc), -forest.score_samples(fz), None,
                                 {"trees": settings.trees, "random_state": settings.random_state,
                                  "feature_representation": settings.forest_features}))
+            if "dynamic_pca" in settings.methods:
+                # Each lag vector uses only the present and preceding samples.
+                # Never bridge gaps, or cross fit/calibration/current boundaries.
+                lag = settings.dynamic_lags
+                cadence = settings.sampling.expected_interval_seconds
+                def lagged(rows, values):
+                    indices = [i for i in range(lag,len(rows))
+                        if all(abs((rows[j][0]-rows[j-1][0]).total_seconds()-cadence)<1e-6
+                               for j in range(i-lag+1,i+1))]
+                    return indices, np.asarray([values[i-lag:i+1].ravel() for i in indices])
+                _, dx = lagged(reference[:ntrain],x)
+                _, dc = lagged(reference[ntrain:],cal)
+                di, dz = lagged(samples,z)
+                dynamic = {"status":"INSUFFICIENT_LAGGED_EVIDENCE","lags":lag,
+                           "train_windows":len(dx),"calibration_windows":len(dc),"current_windows":len(dz)}
+                entry["methods"]["dynamic_pca"] = dynamic
+                if len(dx)>=max(settings.min_train,3*len(tags)*(lag+1)) and len(dc)>=settings.min_calibration and len(dz):
+                    rotation = PCA(svd_solver="full").fit(dx)
+                    n = min(dx.shape[1]-1,int(np.searchsorted(np.cumsum(rotation.explained_variance_ratio_),settings.pca_variance))+1)
+                    model = PCA(n_components=n,svd_solver="full").fit(dx)
+                    def err(a):
+                        return (a-model.inverse_transform(model.transform(a)))**2
+                    ce, ze = err(dc), err(dz)
+                    cs, zs = ce.sum(axis=1),ze.sum(axis=1)
+                    limit = _quantile(cs.tolist(),settings.score_quantile)
+                    dynamic.update(status="SCREENED",components=n,score_limit=limit,
+                                   calibration_exceedance_fraction=float(np.mean(cs>limit)))
+                    ds = [samples[i] for i in di]
+                    for ids in _incidents(ds,zs,limit,settings):
+                        findings.append(_find("DYNAMIC_PCA_ANOMALY",tags,ds[ids[0]][0],ds[ids[-1]][0],context,
+                            {"lags":lag,"components":n,"score_limit":limit,"maximum_score":float(max(zs[i] for i in ids)),
+                             "sample_count":len(ids),"mean_squared_standardized_residual_by_tag":dict(zip(tags, map(float,ze[ids].reshape(len(ids),lag+1,len(tags)).sum(axis=1).mean(axis=0))))},
+                            "Investigate unusual temporal relationships; lagged reconstruction is not root-cause evidence."))
             for kind, method, cal_scores, scores, contributions, details in methods:
                 if not np.isfinite(cal_scores).all() or not np.isfinite(scores).all():
                     entry["methods"][method] = {"status": "NONFINITE_SCORES"}

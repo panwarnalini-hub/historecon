@@ -126,6 +126,10 @@ Opt-in calibration alternatives and paired multi-seed evaluation are described i
 
 Optional incident envelopes and synthetic operating-regime stress tests are described in [industrial validation guidance](docs/industrial-validation.md).
 
+## External dataset validation (development)
+
+See [external validation](docs/external-validation.md) for the Tennessee Eastman and UCI hydraulic benchmark protocols.
+
 ## Input schema
 
 Each observation is a mapping or record with:
