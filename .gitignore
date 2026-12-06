@@ -8,3 +8,9 @@ dist/
 build/
 *.egg-info/
 .coverage
+
+.external-data/
+external-results.json
+industrial-results.json
+benchmark-results.json
+reliability-results.json
