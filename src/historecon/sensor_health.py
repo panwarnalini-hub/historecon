@@ -2,8 +2,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from math import isfinite
-from statistics import median
-from typing import Optional
 
 from .classifier import classify_status
 from .models import Finding, StatusCategory
@@ -167,12 +165,11 @@ def analyze_sensor_health(observations, config, settings):
             "good_interpolated_samples": len(sampled),
             "estimated_good_numeric_coverage": coverage,
             "expected_interval_seconds": settings.expected_interval_seconds,
-            "recorded_flatline": "ELIGIBLE_FOR_SCREENING" if len(recorded) >= settings.min_points else "INSUFFICIENT_EVIDENCE",
-            "interpolated_flatline": "ELIGIBLE_FOR_SCREENING" if sufficient and len(sampled) >= settings.min_points else "INSUFFICIENT_EVIDENCE",
+            "recorded_flatline": "CANDIDATE_INPUT_AVAILABLE" if len(recorded) >= config.frozen_min_points and config.frozen_after_seconds else "INSUFFICIENT_EVIDENCE_OR_DISABLED",
+            "interpolated_flatline": "CANDIDATE_INPUT_AVAILABLE" if sufficient and len(sampled) >= settings.min_points else "INSUFFICIENT_EVIDENCE",
             "physical_sensor_failure": "NOT_ESTABLISHED",
         }
         # Retain duplicate rows as explicit barriers rather than bridging them.
-        clean = [r for r in rows if counts[r.timestamp] == 1]
         segments = []
         segment = []
         for row in rows:
