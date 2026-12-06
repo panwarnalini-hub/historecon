@@ -21,7 +21,7 @@ TE_URL = "https://raw.githubusercontent.com/camaramm/tennessee-eastman-profBraat
 UCI_URL = "https://archive.ics.uci.edu/static/public/447/condition+monitoring+of+hydraulic+systems.zip"
 START = datetime(2020, 1, 1, tzinfo=timezone.utc)
 METHODS = ("PCA_RECONSTRUCTION_ANOMALY", "ISOLATION_FOREST_ANOMALY",
-           "MULTIVARIATE_REFERENCE_RANGE_EXCURSION")
+           "MULTIVARIATE_REFERENCE_RANGE_EXCURSION", "DYNAMIC_PCA_ANOMALY")
 HYDRAULIC_CHANNELS = ("PS1", "PS2", "PS3", "PS4", "PS5", "PS6",
                       "EPS1", "FS1", "FS2", "TS1", "TS2", "TS3", "TS4", "VS1")
 MAX_DOWNLOAD = 120_000_000
@@ -67,13 +67,16 @@ def _observations(matrix, names, start, cadence):
             for i,row in enumerate(matrix) for tag,v in zip(names,row)]
 
 
-def _screen(reference, current, names, cadence, labels, valid=None, cycle_level=False):
+def _screen(reference, current, names, cadence, labels, valid=None, cycle_level=False, range_mode="calibrated", dynamic=False):
     n = len(current)
     settings = MultivariateConfig(sampling=AdaptiveConfig(expected_interval_seconds=cadence),
                                  groups=(tuple(names),), max_features=64,
                                  min_train=20 if cycle_level else 60,
                                  min_calibration=10 if cycle_level else 40,
-                                 min_consecutive=2 if cycle_level else 3)
+                                 min_consecutive=2 if cycle_level else 3,
+                                 range_mode=range_mode,
+                                 methods=("pca","isolation_forest","dynamic_pca") if dynamic else ("pca","isolation_forest"),
+                                 dynamic_lags=2 if dynamic else 0)
     before = _observations(reference,names,0,cadence)
     after = _observations(current,names,len(reference),cadence)
     t = perf_counter()
@@ -83,6 +86,8 @@ def _screen(reference, current, names, cadence, labels, valid=None, cycle_level=
     valid=set(range(n)) if valid is None else set(valid)
     result={}
     for kind in METHODS:
+        if kind == "DYNAMIC_PCA_ANOMALY" and not dynamic:
+            continue
         predicted=set()
         for f in report.findings:
             if f.diagnostic_type==kind and set(f.affected_tags)==set(names):
@@ -111,13 +116,14 @@ def tennessee(cache):
     names=["XMEAS_%02d"%(i+1) for i in cols]
     results=[]
     hashes={"d00.dat":digest(p)}
-    for fault in (0,1,2,6,11):
+    for fault in range(22):
         name="d%02d_te.dat"%fault
         p=download(TE_URL+name,cache/name)
         hashes[name]=digest(p)
         cur=read_te(p)
         labels=set(range(160,960)) if fault else set()
-        results.append(dict(fault_id=fault,**_screen(ref[:,cols],cur[:,cols],names,180,labels)))
+        results.append(dict(fault_id=fault, split="previously_examined" if fault in (0,1,2,6,11) else "new_fault_run",
+                            **_screen(ref[:,cols],cur[:,cols],names,180,labels,dynamic=True)))
     return dict(dataset="Tennessee Eastman Process",revision=TE_REV,source=TE_URL,
         training_samples=len(ref),channels=names,files_sha256=hashes,cases=results,
         protocol="Separate normal training run; first 160 test samples normal, remaining samples labelled process fault for nonzero fault IDs. Process labels not sensor-failure labels.")
@@ -156,14 +162,31 @@ def hydraulic(cache):
     # unrelated training cycles into a claimed physical time series.
     good=np.flatnonzero(healthy & stable)
     if len(good)<60:
-        raise ValueError("Insufficient stable normal reference cycles")
-    cut=len(good)//2
+        # A small reference cannot support a 14-dimensional group. Report
+        # insufficient evidence rather than adding degraded cycles to normal training.
+        # Hold out at least one quarter of stable normal cycles.
+        cut = len(good)*3//4
+    else:
+        cut = len(good)//2
     train=good[:cut]
+    if len(train)<16:
+        return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
+            archive_sha256=digest(path),status="INSUFFICIENT_NORMAL_REFERENCE",
+            stable_normal_cycles=int(len(good)),training_cycles=int(len(train)),metrics={},
+            protocol="No degraded or unstable cycle used as normal reference. Insufficient evidence; no accuracy claimed.")
     # Independent evaluation partition: all rows except reference cycles.
     # This is a condition-screening split, NOT prospective chronological validation.
     training_ids=set(train.tolist())
     test=np.array([i for i in range(len(profile)) if i not in training_ids])
-    cols=[i for i in range(values.shape[1]) if np.ptp(values[train,i])>0]
+    # Select a dimension budget from reference size only, not evaluation scores.
+    ncal=max(10,int(len(train)*.3))
+    budget=(len(train)-ncal)//3
+    cols=[i for i in range(values.shape[1]) if np.ptp(values[train,i])>0][:budget]
+    if len(cols)<2 or len(train)-ncal<20:
+        return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
+            archive_sha256=digest(path),status="INSUFFICIENT_NORMAL_REFERENCE",
+            stable_normal_cycles=int(len(good)),training_cycles=int(len(train)),metrics={},
+            protocol="Insufficient normal-only fit/calibration support for two channels; no accuracy claimed.")
     names=[HYDRAULIC_CHANNELS[i] for i in cols]
     # Isolated cycles: disable temporal persistence interpretation by evaluating
     # group screening as an ordered sequence of cycle means. Artificial adjacency
@@ -173,9 +196,9 @@ def hydraulic(cache):
     result=_screen(values[train][:,cols],values[test][:,cols],names,60,actual,valid,cycle_level=True)
     return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
         doi="10.24432/C5CW21",license="CC BY 4.0",archive_sha256=digest(path),
-        training_cycles=len(train),evaluation_cycles=len(test),channels=names,
+        stable_normal_cycles=int(len(good)),training_cycles=len(train),evaluation_cycles=len(test),channels=names,
         training_cycle_indices=train.tolist(),evaluation_cycle_indices=test.tolist(),
-        protocol="Stable normal reference cycles only; all remaining cycles evaluated, unstable labels excluded from metrics. Split is nonprospective. One mean per physical channel per 60-second cycle; two consecutive flags required in the evaluation sequence; no within-cycle shape or true temporal latency claim.",
+        protocol="Stable normal reference cycles only; reference uses half if at least 60 are available, otherwise three quarters; feature count capped by training size in fixed channel order. All remaining cycles evaluated, unstable labels excluded from metrics. Split is nonprospective. One mean per physical channel per 60-second cycle; two consecutive flags required in the evaluation sequence; no within-cycle shape or true temporal latency claim.",
         **result)
 
 
@@ -185,7 +208,7 @@ def main(argv=None):
     parser.add_argument("--cache",type=Path,default=Path(".external-data"))
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args(argv)
-    result={"schema_version":1,"limitations":["Only group-level process/condition screening is evaluated.",
+    result={"schema_version":1,"limitations":["Only group-level process/condition screening is evaluated; previously examined TE runs are development evidence.",
         "No PI quality metadata: finite values marked Good and recorded by adapter convention.",
         "Synthetic timestamps and benchmark context are not measured historian metadata.",
         "Hydraulic cycle means lose within-cycle information; split is not prospective.",
