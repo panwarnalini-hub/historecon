@@ -154,7 +154,8 @@ class DiagnosticEngine:
         key = "|".join([
             finding.diagnostic_type, ",".join(finding.affected_tags),
             finding.first_observed.isoformat(), finding.last_observed.isoformat(),
-            str(finding.evidence.get("operating_mode_key", ""))
+            str(finding.evidence.get("operating_mode_key", "")),
+            str(finding.evidence.get("operating_load_band_index", ""))
         ])
         return sha256(key.encode("utf-8")).hexdigest()[:16]
 
