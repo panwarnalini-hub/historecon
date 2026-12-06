@@ -57,7 +57,7 @@ def regression_analysis(current, historical, config):
         if model is None:
             continue
         residuals = [value - _predict(model, load) for load, value in zip(x, y)]
-        interval_radius = _conformal_radius(calibration_errors, config.baseline_regression_prediction_interval_coverage)
+        interval_radius = _conformal_radius(calibration_errors, load_min, config.baseline_regression_prediction_interval_coverage, config.baseline_regression_interval_min_points)
         if interval_radius is None:
             validations[-1]["prediction_interval_status"] = "INSUFFICIENT_CALIBRATION"
         else:
@@ -75,6 +75,7 @@ def regression_analysis(current, historical, config):
             predicted = _predict(model, load)
             residual = float(row.value) - predicted
             centered_residual = residual - residual_center
+            interval_radius = _conformal_radius(calibration_errors, load, config.baseline_regression_prediction_interval_coverage, config.baseline_regression_interval_min_points)
             interval_lower = predicted - interval_radius if interval_radius is not None else None
             interval_upper = predicted + interval_radius if interval_radius is not None else None
             outside_interval = (interval_radius is not None and (float(row.value) < interval_lower or float(row.value) > interval_upper))
@@ -118,7 +119,8 @@ def regression_analysis(current, historical, config):
                     "baseline_method": "ordinary_least_squares_with_robust_residual_screening" if degree == 1 else "quadratic_least_squares_with_robust_residual_screening",
                     "selected_model_degree": degree,
                     "prediction_interval_coverage": config.baseline_regression_prediction_interval_coverage,
-                    "prediction_interval_radius": interval_radius,
+                    "prediction_interval_radius_at_minimum_load": interval_radius,
+                    "prediction_interval_method": "load_local_walk_forward_error_quantile",
                     "model_validation": validation,
                     "baseline_point_count": len(points),
                     "current_deviation_point_count": len(window),
@@ -214,7 +216,7 @@ def _time_aware_validate(points, config):
             nonlinear = "NO_MATERIAL_QUADRATIC_IMPROVEMENT"
 
     selected_predictions = predictions[selected]
-    errors = [abs(r) for _, _, r in selected_predictions]
+    errors = [(load, abs(r)) for load, _, r in selected_predictions]
     selected_metrics = _metrics([v for _, v, _ in selected_predictions], [r for _, _, r in selected_predictions])
     residual_groups = _split_residuals_by_load(
         [(load, actual) for load, actual, _ in linear],
@@ -254,13 +256,20 @@ def _time_aware_validate(points, config):
     }, errors)
 
 
-def _conformal_radius(errors, coverage):
-    if not errors:
+def _conformal_radius(calibration_errors, load, coverage, minimum_points):
+    """Estimate a load-local absolute-error quantile from walk-forward predictions."""
+    if not calibration_errors:
         return None
-    ordered = sorted(errors)
-    # Finite-sample split-conformal-style order statistic.
-    rank = min(len(ordered), max(1, math.ceil((len(ordered) + 1) * coverage)))
-    return ordered[rank - 1]
+    ordered = sorted(calibration_errors, key=lambda item: abs(item[0] - load))
+    required = max(minimum_points, int(math.ceil(1.0 / (1.0 - coverage))) - 1)
+    count = min(len(ordered), max(required, int(math.ceil(math.sqrt(len(ordered))))))
+    if count < required:
+        count = len(ordered)
+    local_errors = sorted(error for _, error in ordered[:count])
+    rank = int(math.ceil((len(local_errors) + 1) * coverage))
+    if rank > len(local_errors):
+        return None
+    return local_errors[rank - 1]
 
 
 def _validate_models(train, holdout, config):
