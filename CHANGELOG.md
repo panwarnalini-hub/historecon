@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in conservative flatline and pattern screening, principal-coordinate Isolation Forest, phase-conditioned sequential statistics, and paired multi-seed synthetic evaluation.
+
 - Add reproducible synthetic benchmark CLI with labelled scenario metrics, retrospective localization offsets, end-to-end runtime, traced Python allocation and a full optional-backend CI artifact.
 
 - Add opt-in evidence-linked sensor health assessments with overlapping detector families, scope and context matching, source-quality conflict checks, metadata qualifications and bounded comparisons.
