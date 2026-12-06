@@ -12,9 +12,13 @@ class ModelMonitor:
     Without a path, records are retained in memory for this instance only.
     """
 
-    def __init__(self, history_path=None):
+    def __init__(self, history_path=None, alert_path=None, distribution_shift_runs=3):
         self.history_path = os.fspath(history_path) if history_path is not None else None
         self._records = self._load_records()
+        from .alerting import AlertManager
+        self.alert_manager = AlertManager(
+            alert_path, distribution_shift_runs=distribution_shift_runs
+        )
 
     def record(self, diagnostic_report, run_id=None, recorded_at=None):
         """Record all model validation summaries from a DiagnosticReport."""
@@ -72,7 +76,28 @@ class ModelMonitor:
             snapshots.append(snapshot)
             if self.history_path:
                 self._append(snapshot)
+        self.alert_manager.evaluate(snapshots, self._records)
         return snapshots
+
+    def alerts(self, status=None, tag=None, operating_mode_key=None):
+        """Return current alert states, optionally filtered by model identity."""
+        values = self.alert_manager.alerts(status=status)
+        return [
+            item for item in values
+            if (tag is None or item.get("tag") == tag)
+            and (operating_mode_key is None or item.get("operating_mode_key") == operating_mode_key)
+        ]
+
+    def alert_events(self, alert_id=None):
+        """Return append-only alert lifecycle events."""
+        return self.alert_manager.events(alert_id=alert_id)
+
+    def acknowledge_alert(self, alert_id, acknowledged_by=None, note=None, acknowledged_at=None):
+        """Acknowledge an open alert without deleting its event history."""
+        return self.alert_manager.acknowledge(
+            alert_id, acknowledged_by=acknowledged_by, note=note,
+            acknowledged_at=acknowledged_at,
+        )
 
     def render_dashboard(self, output_path=None, config=None):
         """Render current monitoring history as a self-contained HTML dashboard."""
