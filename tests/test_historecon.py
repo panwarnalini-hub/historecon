@@ -46,8 +46,13 @@ def test_detects_stale_gap_using_tag_sampling_interval():
 
 
 def test_frozen_uses_recorded_values_only():
-    rows = [{"tag": "A", "timestamp": ts(i * 10), "value": 5.0, "is_recorded": True} for i in range(4)]
-    cfg = DiagnosticConfig(frozen_after_seconds=120, frozen_min_points=4)
+    start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    rows = [
+        {"tag": "A", "timestamp": start + timedelta(seconds=i * 10),
+         "value": 5.0, "is_recorded": True}
+        for i in range(4)
+    ]
+    cfg = DiagnosticConfig(frozen_after_seconds=20, frozen_min_points=4)
     report = DiagnosticEngine(cfg).analyze(rows)
     assert any(f.diagnostic_type == "POSSIBLE_FROZEN_SIGNAL" for f in report.findings)
 
