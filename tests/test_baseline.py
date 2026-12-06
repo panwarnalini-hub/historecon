@@ -399,3 +399,53 @@ def test_regression_prediction_interval_blocks_small_residual_outlier_flags():
         baseline_load_band_width=None,
     )).analyze(current, baseline_data=historical)
     assert not any(f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION" for f in report.findings)
+
+
+def test_regression_prediction_intervals_widen_with_load_dependent_noise():
+    historical = []
+    for i in range(100):
+        load = float(i)
+        noise = (1 if i % 2 else -1) * (0.01 + 0.025 * load)
+        historical.append({
+            "tag": "PUMP-VIBRATION", "timestamp": moment(i),
+            "value": 5.0 + 0.5 * load + noise,
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": load,
+        })
+    current = [
+        {"tag": "PUMP-VIBRATION", "timestamp": moment(120), "value": 27.5,
+         "status": "Good", "operating_mode": "RUNNING", "operating_load": 45.0},
+        {"tag": "PUMP-VIBRATION", "timestamp": moment(121), "value": 44.5,
+         "status": "Good", "operating_mode": "RUNNING", "operating_load": 79.0},
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_interval_min_points=10,
+        baseline_regression_prediction_interval_coverage=0.90,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    validation = report.summary["regression_model_validation"][0]
+    intervals = validation["current_prediction_intervals"]
+    assert len(intervals) == 2
+    assert intervals[1]["interval_radius"] > intervals[0]["interval_radius"]
+    assert validation["prediction_interval_method"] == "load_local_walk_forward_error_quantile"
+
+
+def test_regression_interval_reports_insufficient_calibration_when_sample_too_small():
+    historical = [{
+        "tag": "TEMP", "timestamp": moment(i), "value": 10.0 + i,
+        "status": "Good", "operating_load": float(i),
+    } for i in range(30)]
+    current = [{
+        "tag": "TEMP", "timestamp": moment(40), "value": 30.0,
+        "status": "Good", "operating_load": 20.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=20,
+        baseline_regression_interval_min_points=20,
+        baseline_regression_prediction_interval_coverage=0.95,
+    )).analyze(current, baseline_data=historical)
+    validation = report.summary["regression_model_validation"][0]
+    assert validation["prediction_interval_status"] == "INSUFFICIENT_CALIBRATION"
+    assert not validation["current_prediction_intervals"][0]["interval_radius"]
