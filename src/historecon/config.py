@@ -1,5 +1,35 @@
 from dataclasses import dataclass, field
-from typing import FrozenSet, Optional
+from typing import Dict, FrozenSet, Optional
+
+from .models import StatusCategory
+
+
+@dataclass
+class StatusProfile:
+    """Named, explicit mapping of source labels to Historecon status categories."""
+
+    name: str
+    mappings: Dict[str, StatusCategory] = field(default_factory=dict)
+    owner_overrides: Dict[str, str] = field(default_factory=dict)
+    action_overrides: Dict[str, str] = field(default_factory=dict)
+    severity_overrides: Dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.name or not self.name.strip():
+            raise ValueError("StatusProfile name cannot be empty")
+        normalized = {}
+        for label, category in self.mappings.items():
+            key = str(label).strip().casefold()
+            if not key:
+                raise ValueError("Status profile labels cannot be empty")
+            try:
+                normalized[key] = category if isinstance(category, StatusCategory) else StatusCategory(str(category).upper())
+            except ValueError as exc:
+                raise ValueError("Unsupported status category for {!r}".format(label)) from exc
+        self.mappings = normalized
+        self.owner_overrides = {str(k).strip().upper(): str(v) for k, v in self.owner_overrides.items()}
+        self.action_overrides = {str(k).strip().upper(): str(v) for k, v in self.action_overrides.items()}
+        self.severity_overrides = {str(k).strip().upper(): str(v) for k, v in self.severity_overrides.items()}
 
 
 @dataclass
@@ -20,6 +50,8 @@ class DiagnosticConfig:
     access_statuses: FrozenSet[str] = field(
         default_factory=lambda: frozenset({"accessdenied", "access denied"})
     )
+    status_profile: Optional[StatusProfile] = None
+    incident_gap_seconds: float = 300.0
     stale_after_seconds: Optional[float] = None
     frozen_after_seconds: Optional[float] = None
     frozen_min_points: int = 4
@@ -41,5 +73,7 @@ class DiagnosticConfig:
             raise ValueError("frozen_min_points must be at least 2")
         if self.noisy_min_points < 2:
             raise ValueError("noisy_min_points must be at least 2")
+        if self.incident_gap_seconds < 0:
+            raise ValueError("incident_gap_seconds cannot be negative")
         if self.correlation_window_seconds < 0:
             raise ValueError("correlation_window_seconds cannot be negative")
