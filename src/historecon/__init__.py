@@ -3,6 +3,7 @@
 from .config import DiagnosticConfig, StatusProfile
 from .engine import DiagnosticEngine
 from .model_monitor import ModelMonitor
+from .dashboard import DashboardConfig, render_dashboard
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -10,6 +11,8 @@ __all__ = [
     "StatusProfile",
     "DiagnosticEngine",
     "ModelMonitor",
+    "DashboardConfig",
+    "render_dashboard",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
