@@ -63,7 +63,7 @@ def historical_baseline_findings(current, historical, config):
         if not row.is_recorded or category not in {StatusCategory.GOOD, StatusCategory.NOT_PROVIDED}:
             continue
         if _is_number(row.value):
-            key = (row.tag, _mode_key(row.operating_mode))
+            key = (row.tag, _mode_key(row.operating_mode), _load_band(row.operating_load, config.baseline_load_band_width))
             current_values[key].append(row)
             current_labels[key] = row.operating_mode
 
