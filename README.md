@@ -122,6 +122,10 @@ Run reproducible synthetic detector benchmarks using the [benchmarking guide](do
 
 Opt-in calibration alternatives and paired multi-seed evaluation are described in [reliability guidance](docs/reliability.md).
 
+## Industrial-style scenario validation (development)
+
+Optional incident envelopes and synthetic operating-regime stress tests are described in [industrial validation guidance](docs/industrial-validation.md).
+
 ## Input schema
 
 Each observation is a mapping or record with:
