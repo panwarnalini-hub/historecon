@@ -27,6 +27,7 @@ class NormalizedObservation:
     source: Optional[str] = None
     is_recorded: bool = True
     operating_mode: Optional[str] = None
+    operating_load: Optional[float] = None
 
 
 @dataclass
