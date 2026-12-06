@@ -2,13 +2,14 @@
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 import json
 
 from .intelligence import TagContext, ObservationIndex
 from .classifier import classify_status
 from .models import StatusCategory
-from .sensor_health import _numeric, BAD
+from .sensor_health import _numeric
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,8 @@ def assess_findings(findings, observations, config, settings, assessment_context
     by_kind = defaultdict(list)
     unique = {}
     for f in findings:
+        if not f.finding_id:
+            raise ValueError("Assessments require assigned finding IDs")
         unique.setdefault(f.finding_id, f)
     for f in unique.values():
         by_kind[f.diagnostic_type].append(f)
@@ -163,9 +166,7 @@ def assess_findings(findings, observations, config, settings, assessment_context
             for tag in set(f.affected_tags):
                 quality_by_tag[tag].append(f)
     for item in result.values():
-        first = next(unique[fid].first_observed for fid in item["supporting_finding_ids"])
         # Use the actual intersection, not the union of detector windows.
-        from datetime import datetime
         first = datetime.fromisoformat(item["first_observed"])
         last = datetime.fromisoformat(item["last_observed"])
         code = item["classification"]
@@ -193,6 +194,8 @@ def assess_findings(findings, observations, config, settings, assessment_context
                 rows = index.window(tag, first, last)
                 stamps = set()
                 for row in rows:
+                    if not consume():
+                        return abort()
                     if row.timestamp in stamps:
                         conflicts.append("Duplicate timestamp in " + tag)
                     stamps.add(row.timestamp)
