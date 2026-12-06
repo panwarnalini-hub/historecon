@@ -98,6 +98,10 @@ Opt-in cadence-aware incident consolidation, data eligibility and interpolated f
 
 Optional historical rate thresholds, EWMA/CUSUM, PELT and paired sensor relationship screening are described in [adaptive statistics guidance](docs/adaptive-statistics.md). Not included in v0.3.0.
 
+## Contextual sensor models (development)
+
+Learned low-variability screening and optional calibrated regression are described in [contextual models](docs/contextual-models.md). Not included in v0.3.0.
+
 ## Input schema
 
 Each observation is a mapping or record with:
