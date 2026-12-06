@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -93,6 +93,15 @@ class DiagnosticEngine:
             findings.extend(group_findings)
             multivariate_summary = {"multivariate_intelligence": eligibility}
 
+        pattern_summary = {}
+        if patterns is not None:
+            from .patterns import analyze_patterns
+            pattern_findings, eligibility = analyze_patterns(
+                observations, baseline_observations, self.config, patterns
+            )
+            findings.extend(pattern_findings)
+            pattern_summary = {"temporal_pattern_intelligence": eligibility}
+
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
         findings.sort(key=lambda f: (f.first_observed, f.diagnostic_type, f.affected_tags))
@@ -123,6 +132,7 @@ class DiagnosticEngine:
                 **adaptive_summary,
                 **contextual_summary,
                 **multivariate_summary,
+                **pattern_summary,
             },
         )
 
