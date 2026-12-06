@@ -19,6 +19,7 @@ from .contextual import ContextualConfig
 from .multivariate import MultivariateConfig
 from .patterns import PatternConfig
 from .assessment import AssessmentConfig
+from .consolidation import ConsolidationConfig
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -50,6 +51,7 @@ __all__ = [
     "MultivariateConfig",
     "PatternConfig",
     "AssessmentConfig",
+    "ConsolidationConfig",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
