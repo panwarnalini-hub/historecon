@@ -272,7 +272,7 @@ for result in results:
 
 Delivery is at-least-once, not exactly-once: if the receiver accepts a request but the sender crashes before recording success, a retry may occur. Webhook receivers should deduplicate using the supplied idempotency key. Configure endpoint authentication and transport security according to your environment; avoid committing tokens or secrets to source control. The dispatcher does not implement scheduled polling, exponential backoff, dead-letter queues or concurrent multi-process coordination. Call it from your own scheduler/worker and use external coordination for distributed deployments.
 
-Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
+Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, scheduled notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
 
 ### Model Health Dashboard
 
