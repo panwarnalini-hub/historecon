@@ -85,3 +85,66 @@ def test_no_baseline_argument_preserves_existing_analysis():
     report = DiagnosticEngine().analyze(rows)
     assert report.summary["baseline_observations"] == 0
     assert not any(f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION" for f in report.findings)
+
+
+def test_operating_modes_get_independent_baselines():
+    historical = []
+    for i, value in enumerate([19.9, 20.0, 20.1, 20.0, 19.8, 20.2]):
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "LOW_LOAD",
+        })
+    for i, value in enumerate([99.8, 100.0, 100.2, 100.1, 99.9, 100.0]):
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i), "value": value,
+            "status": "Good", "operating_mode": "HIGH_LOAD",
+        })
+
+    current = [
+        {"tag": "PUMP-FLOW", "timestamp": moment(100), "value": 20.0,
+         "status": "Good", "operating_mode": "low_load"},
+        {"tag": "PUMP-FLOW", "timestamp": moment(101), "value": 120.0,
+         "status": "Good", "operating_mode": "HIGH_LOAD"},
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_min_points=6,
+        baseline_z_threshold=3.5,
+    )).analyze(current, baseline_data=historical)
+
+    findings = [f for f in report.findings if f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION"]
+    assert len(findings) == 1
+    assert findings[0].evidence["operating_mode"] == "HIGH_LOAD"
+    assert findings[0].evidence["baseline_median"] == 100.0
+    assert findings[0].evidence["baseline_segmentation"] == "tag_and_operating_mode"
+
+
+def test_mode_specific_baseline_does_not_fall_back_to_pooled_tag_history():
+    historical = [
+        {"tag": "PUMP-PRESSURE", "timestamp": moment(i), "value": 5.0 + (i % 2) * 0.1,
+         "status": "Good", "operating_mode": "LOW_LOAD"}
+        for i in range(10)
+    ]
+    current = [
+        {"tag": "PUMP-PRESSURE", "timestamp": moment(100), "value": 50.0,
+         "status": "Good", "operating_mode": "HIGH_LOAD"}
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(baseline_min_points=5)).analyze(
+        current, baseline_data=historical
+    )
+    assert not any(f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION" for f in report.findings)
+
+
+def test_missing_operating_mode_only_matches_missing_mode_history():
+    historical = [
+        {"tag": "TEMP-2", "timestamp": moment(i), "value": 10.0 + (i % 2) * 0.1}
+        for i in range(6)
+    ]
+    current = [
+        {"tag": "TEMP-2", "timestamp": moment(20), "value": 15.0}
+    ]
+    report = DiagnosticEngine(DiagnosticConfig(baseline_min_points=6)).analyze(
+        current, baseline_data=historical
+    )
+    finding = next(f for f in report.findings if f.diagnostic_type == "HISTORICAL_BASELINE_DEVIATION")
+    assert finding.evidence["operating_mode"] is None
+    assert finding.evidence["operating_mode_key"] is None
