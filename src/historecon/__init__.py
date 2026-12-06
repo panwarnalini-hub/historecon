@@ -17,6 +17,7 @@ from .sensor_health import SensorHealthConfig
 from .adaptive import AdaptiveConfig
 from .contextual import ContextualConfig
 from .multivariate import MultivariateConfig
+from .patterns import PatternConfig
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -46,6 +47,7 @@ __all__ = [
     "AdaptiveConfig",
     "ContextualConfig",
     "MultivariateConfig",
+    "PatternConfig",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
