@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in cadence-aware quality incident consolidation, per-tag diagnostic eligibility, and explicitly interpolated flatline screening.
+- Preserve sampled onset/recovery boundaries and earlier good recorded numeric evidence without asserting continuous failure.
+- Extend PI investigation guidance to new finding types.
+
+
 ## 0.3.0
 
 - Add optional AVEVA PI investigation profile with ranked, evidence-labelled troubleshooting hypotheses and caller-supplied tag context. Detection remains unchanged.

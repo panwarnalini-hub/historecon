@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -41,10 +41,18 @@ class DiagnosticEngine:
             }:
                 bad_events.append((obs, category))
 
-        findings.extend(reconstruct_status_findings(bad_events, self.config))
+        health_summary = {}
+        if sensor_health is None:
+            findings.extend(reconstruct_status_findings(bad_events, self.config))
+        else:
+            from .sensor_health import analyze_sensor_health
+            health_findings, eligibility = analyze_sensor_health(observations, self.config, sensor_health)
+            findings.extend(health_findings)
+            health_summary = {"sensor_health_eligibility": eligibility}
         for tag, series in by_tag.items():
             findings.extend(self._tag_diagnostics(tag, series))
-        findings.extend(correlate_status_incidents(bad_events, self.config.correlation_window_seconds))
+        if sensor_health is None:
+            findings.extend(correlate_status_incidents(bad_events, self.config.correlation_window_seconds))
         if baseline_data is not None:
             findings.extend(historical_baseline_findings(
                 observations, baseline_observations, self.config
@@ -84,6 +92,7 @@ class DiagnosticEngine:
                 "baseline_tags": len({row.tag for row in baseline_observations}),
                 "regression_model_validation": regression_validations,
                 **intelligence_summary,
+                **health_summary,
             },
         )
 

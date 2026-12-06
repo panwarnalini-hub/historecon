@@ -13,6 +13,7 @@ from .settings import HistoreconSettings
 from .observability import JsonLogFormatter, WorkerMetrics, configure_logging
 from .postgres_store import PostgresEventStore
 from .intelligence import AvevaPIProfile, TagContext, InvestigationHypothesis, InvestigationProfile
+from .sensor_health import SensorHealthConfig
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "TagContext",
     "InvestigationHypothesis",
     "InvestigationProfile",
+    "SensorHealthConfig",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
