@@ -1,4 +1,4 @@
-"""Historical reference baselines for recorded numeric signals."""
+"""Historical reference baselines, segmented by operating mode."""
 
 from collections import defaultdict
 from statistics import median
@@ -33,28 +33,40 @@ def _scale(values, center):
     return 0.0, "ZERO_SPREAD"
 
 
+def _mode_key(mode):
+    return None if mode is None else mode.strip().casefold()
+
+
 def historical_baseline_findings(current, historical, config):
-    """Compare current recorded values against independent per-tag historical data."""
+    """Compare current values only with the same tag and operating mode."""
     baseline_values = defaultdict(list)
+    baseline_labels = {}
     for row in historical:
         category = classify_status(row.status, config)
         if not row.is_recorded or category not in {StatusCategory.GOOD, StatusCategory.NOT_PROVIDED}:
             continue
         if _is_number(row.value):
-            baseline_values[row.tag].append(float(row.value))
+            key = (row.tag, _mode_key(row.operating_mode))
+            baseline_values[key].append(float(row.value))
+            baseline_labels[key] = row.operating_mode
 
     current_values = defaultdict(list)
+    current_labels = {}
     for row in current:
         category = classify_status(row.status, config)
         if not row.is_recorded or category not in {StatusCategory.GOOD, StatusCategory.NOT_PROVIDED}:
             continue
         if _is_number(row.value):
-            current_values[row.tag].append(row)
+            key = (row.tag, _mode_key(row.operating_mode))
+            current_values[key].append(row)
+            current_labels[key] = row.operating_mode
 
     findings = []
-    for tag, rows in current_values.items():
-        values = baseline_values.get(tag, [])
+    for key, rows in current_values.items():
+        tag, mode_key = key
+        values = baseline_values.get(key, [])
         if len(values) < config.baseline_min_points:
+            # Never fall back to a pooled tag baseline: it can mix unlike operating states.
             continue
         center = median(values)
         scale, scale_method = _scale(values, center)
@@ -95,6 +107,8 @@ def historical_baseline_findings(current, historical, config):
                 evidence={
                     "baseline_point_count": len(values),
                     "current_deviation_point_count": len(window),
+                    "operating_mode": baseline_labels.get(key) or current_labels.get(key),
+                    "operating_mode_key": mode_key,
                     "baseline_median": center,
                     "baseline_robust_scale": scale,
                     "scale_method": scale_method,
@@ -105,9 +119,10 @@ def historical_baseline_findings(current, historical, config):
                     "observed_max": max(observed),
                     "minimum_z_score": config.baseline_z_threshold,
                     "minimum_absolute_deviation": config.baseline_min_deviation,
-                    "incident_number_for_tag": incident_number,
+                    "incident_number_for_tag_and_mode": incident_number,
                     "recorded_values_only": True,
-                    "interpretation": "Deviation from the supplied historical reference; investigate process context before attributing cause.",
+                    "baseline_segmentation": "tag_and_operating_mode",
+                    "interpretation": "Deviation from the historical reference for this operating mode; investigate process context before attributing cause.",
                 },
                 confidence="moderate" if len(window) > 1 else "low",
                 suggested_owner="OPERATIONS",
