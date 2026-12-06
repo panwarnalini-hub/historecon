@@ -9,6 +9,9 @@ from .notifications import (
     SlackWebhookAdapter, TeamsWebhookAdapter, WebhookAdapter, WebhookDeliveryError,
 )
 from .dashboard import DashboardConfig, render_dashboard
+from .settings import HistoreconSettings
+from .observability import JsonLogFormatter, WorkerMetrics, configure_logging
+from .postgres_store import PostgresEventStore
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -23,6 +26,11 @@ __all__ = [
     "TeamsWebhookAdapter",
     "WebhookAdapter",
     "WebhookDeliveryError",
+    "HistoreconSettings",
+    "JsonLogFormatter",
+    "WorkerMetrics",
+    "configure_logging",
+    "PostgresEventStore",
     "DashboardConfig",
     "render_dashboard",
     "Finding",

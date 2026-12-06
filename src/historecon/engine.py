@@ -100,15 +100,17 @@ class DiagnosticEngine:
             run = [recorded[0]]
             for current in recorded[1:]:
                 previous = run[-1]
-                same = abs(float(current.value) - float(previous.value)) <= self.config.frozen_tolerance
+                same = abs(float(current.value) - float(run[0].value)) <= self.config.frozen_tolerance
                 within = (current.timestamp - previous.timestamp).total_seconds() <= threshold
                 if same and within:
                     run.append(current)
                 else:
-                    if len(run) >= self.config.frozen_min_points:
+                    if (len(run) >= self.config.frozen_min_points
+                            and (run[-1].timestamp - run[0].timestamp).total_seconds() >= threshold):
                         findings.append(self._frozen_finding(tag, run, threshold))
                     run = [current]
-            if len(run) >= self.config.frozen_min_points:
+            if (len(run) >= self.config.frozen_min_points
+                            and (run[-1].timestamp - run[0].timestamp).total_seconds() >= threshold):
                 findings.append(self._frozen_finding(tag, run, threshold))
 
         if self.config.noisy_stddev_threshold is not None and len(numeric) >= self.config.noisy_min_points:

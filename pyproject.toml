@@ -12,7 +12,7 @@ license = {text = "MIT"}
 authors = [{name = "Historecon contributors"}]
 keywords = ["industrial-iot", "time-series", "data-quality", "historian", "diagnostics"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
@@ -24,9 +24,17 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Homepage = "https://github.com/panwarnalini-hub/historecon"
+Repository = "https://github.com/panwarnalini-hub/historecon"
+Issues = "https://github.com/panwarnalini-hub/historecon/issues"
+Documentation = "https://github.com/panwarnalini-hub/historecon#readme"
+Changelog = "https://github.com/panwarnalini-hub/historecon/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 pandas = ["pandas>=1.5"]
-dev = ["pytest>=7", "build>=1", "ruff>=0.5"]
+postgres = ["psycopg[binary]>=3.1"]
+dev = ["pytest>=7", "build>=1", "ruff>=0.5", "twine>=5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/historecon"]
