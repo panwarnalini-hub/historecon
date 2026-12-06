@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in context-safe incident envelopes retaining supported intervals and unflagged gaps, plus eight industrial-style synthetic stress scenarios and CI result artifacts.
+
 - Add optional phase-conditioned robust baseline and residual rate diagnostics, one-to-one interval and boundary event scoring, and a fixed hybrid profile evaluated on fresh synthetic seeds.
 
 - Add opt-in conservative flatline and pattern screening, principal-coordinate Isolation Forest, phase-conditioned sequential statistics, and paired multi-seed synthetic evaluation.
