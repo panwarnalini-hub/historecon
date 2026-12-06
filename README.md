@@ -10,7 +10,7 @@ It is historian- and platform-neutral. The core package has no mandatory third-p
 
 ## Install
 
-Supported Python versions: 3.9–3.12 (tested on Linux). Before the first PyPI publication, install from the source checkout using `python -m pip install .`.
+Supported Python versions: 3.9–3.12 (tested on Linux). Install the published package from PyPI, or install a development checkout using `python -m pip install .`.
 
 ```bash
 pip install historecon
@@ -24,25 +24,64 @@ pip install "historecon[pandas]"
 
 ## Quick start
 
+The following synthetic example detects a reading outside its configured engineering limits, without requiring a historian connection or historical training data.
+
 ```python
+from historecon import DiagnosticEngine
+
+observations = [
+    {
+        "tag": "PUMP_101",
+        "timestamp": "2026-12-01T06:00:00Z",
+        "value": 15.2,
+        "status": "Good",
+        "engineering_min": 0,
+        "engineering_max": 12,
+    },
+]
+
+report = DiagnosticEngine().analyze(observations)
+for finding in report.findings:
+    print(finding.diagnostic_type, finding.affected_tags)
+    print(finding.evidence, finding.recommended_action)
+
+assert any(
+    finding.diagnostic_type == "ENGINEERING_RANGE_VIOLATION"
+    for finding in report.findings
+)
+```
+
+A finding indicates a pattern to investigate; it does not establish physical root cause.
+
+### Compare against historical data
+
+```python
+from datetime import datetime, timedelta, timezone
 from historecon import DiagnosticConfig, DiagnosticEngine
 
-current = [
-    {"tag": "PUMP_101", "timestamp": "2026-12-01T06:00:00Z", "value": 15.2, "status": "Good"},
-]
+reference_time = datetime(2026, 11, 30, tzinfo=timezone.utc)
 historical = [
-    {"tag": "PUMP_101", "timestamp": "2026-11-30T06:00:00Z", "value": 10.0, "status": "Good"},
-    {"tag": "PUMP_101", "timestamp": "2026-11-29T06:00:00Z", "value": 10.1, "status": "Good"},
-    # Supply enough representative historical points for each tag.
+    {
+        "tag": "PUMP_101",
+        "timestamp": reference_time + timedelta(minutes=i),
+        "value": 10 + (i % 5) * 0.1,
+        "status": "Good",
+    }
+    for i in range(30)
 ]
+current = [{
+    "tag": "PUMP_101",
+    "timestamp": "2026-12-01T06:00:00Z",
+    "value": 15.2,
+    "status": "Good",
+}]
 config = DiagnosticConfig(baseline_min_points=20, baseline_z_threshold=3.5)
 report = DiagnosticEngine(config).analyze(current, baseline_data=historical)
 for finding in report.findings:
     print(finding.diagnostic_type, finding.affected_tags)
-    print(finding.evidence, finding.recommended_action)
 ```
 
-The baseline is supplied separately from current observations. Historecon does not use the current diagnostic window to build its own reference.
+These are synthetic examples. For a real analysis, supply representative historical observations independently of the current diagnostic window, with consistent units and operating context.
 
 ## Input schema
 
