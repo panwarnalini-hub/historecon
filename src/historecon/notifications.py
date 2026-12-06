@@ -108,7 +108,7 @@ class NotificationDispatcher:
     """Deliver events with persistent deduplication and exponential retry delay."""
 
     def __init__(self, adapters, delivery_path=None, base_retry_seconds=30,
-                 max_retry_seconds=3600, max_attempts=None):
+                 max_retry_seconds=3600, max_attempts=None, delivery_store=None):
         self.adapters = list(adapters)
         if not self.adapters:
             raise ValueError("At least one notification adapter is required")
@@ -117,6 +117,7 @@ class NotificationDispatcher:
         if max_attempts is not None and max_attempts < 1:
             raise ValueError("max_attempts must be >= 1 or None")
         self.delivery_path = os.fspath(delivery_path) if delivery_path is not None else None
+        self.delivery_store = delivery_store
         self.base_retry_seconds = float(base_retry_seconds)
         self.max_retry_seconds = float(max_retry_seconds)
         self.max_attempts = max_attempts
@@ -174,6 +175,8 @@ class NotificationDispatcher:
         return [dict(item) for item in values]
 
     def _load_deliveries(self):
+        if self.delivery_store is not None:
+            return {item["delivery_key"]: item for item in self.delivery_store.deliveries()}
         if not self.delivery_path or not os.path.exists(self.delivery_path):
             return {}
         records = {}
@@ -191,6 +194,9 @@ class NotificationDispatcher:
         return records
 
     def _append(self, result):
+        if self.delivery_store is not None:
+            self.delivery_store.upsert_delivery(result)
+            return
         if not self.delivery_path:
             return
         directory = os.path.dirname(os.path.abspath(self.delivery_path))
