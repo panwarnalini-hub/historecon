@@ -21,6 +21,7 @@ class MultivariateConfig:
     max_features: int = 32
     trees: int = 100
     random_state: int = 42
+    forest_features: str = "raw"
 
     def __post_init__(self):
         if not isinstance(self.sampling, AdaptiveConfig):
@@ -42,6 +43,8 @@ class MultivariateConfig:
                 or any(m not in ("pca", "isolation_forest") for m in self.methods)
                 or len(set(self.methods)) != len(self.methods)):
             raise ValueError("Select unique supported methods")
+        if self.forest_features not in ("raw", "principal_coordinates"):
+            raise ValueError("Unsupported forest feature representation")
         if not isinstance(self.groups, tuple):
             raise TypeError("groups must be a tuple")
         seen = set()
@@ -151,11 +154,18 @@ def analyze_multivariate(current, historical, config, settings):
                                 c_err.sum(axis=1), z_err.sum(axis=1), z_err,
                                 {"components": n, "explained_variance_ratio": float(sum(pca.explained_variance_ratio_))}))
             if "isolation_forest" in settings.methods:
+                fx, fc, fz = x, cal, z
+                if settings.forest_features == "principal_coordinates":
+                    # Rotate to training-only principal coordinates. Unlike raw
+                    # axes, a broken correlated relationship is directly visible.
+                    rotation = PCA(svd_solver="full").fit(x)
+                    fx, fc, fz = (rotation.transform(a) for a in (x, cal, z))
                 forest = IsolationForest(n_estimators=settings.trees, contamination="auto",
-                                         random_state=settings.random_state, n_jobs=1).fit(x)
+                                         random_state=settings.random_state, n_jobs=1).fit(fx)
                 methods.append(("ISOLATION_FOREST_ANOMALY", "isolation_forest",
-                                -forest.score_samples(cal), -forest.score_samples(z), None,
-                                {"trees": settings.trees, "random_state": settings.random_state}))
+                                -forest.score_samples(fc), -forest.score_samples(fz), None,
+                                {"trees": settings.trees, "random_state": settings.random_state,
+                                 "feature_representation": settings.forest_features}))
             for kind, method, cal_scores, scores, contributions, details in methods:
                 if not np.isfinite(cal_scores).all() or not np.isfinite(scores).all():
                     entry["methods"][method] = {"status": "NONFINITE_SCORES"}
