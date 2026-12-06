@@ -57,6 +57,7 @@ def regression_analysis(current, historical, config):
         if model is None:
             continue
         residuals = [value - _predict(model, load) for load, value in zip(x, y)]
+        load_min, load_max = min(x), max(x)
         interval_radius = _conformal_radius(calibration_errors, load_min, config.baseline_regression_prediction_interval_coverage, config.baseline_regression_interval_min_points)
         if interval_radius is None:
             validations[-1]["prediction_interval_status"] = "INSUFFICIENT_CALIBRATION"
