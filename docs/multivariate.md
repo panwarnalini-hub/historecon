@@ -1,6 +1,6 @@
-# Multivariate intelligence (development)
+# Multivariate intelligence
 
-Not included in published v0.3.0. Install a development checkout with `pip install -e ".[ml]"`. The lightweight core has no new mandatory dependencies.
+Available in v0.4.0. Install with `pip install "historecon[ml]"`. The lightweight core has no new mandatory dependencies.
 
 ```python
 from historecon import DiagnosticEngine, AdaptiveConfig, MultivariateConfig
@@ -24,6 +24,8 @@ Both algorithms fit on the earlier reference portion and calibrate an empirical 
 - MULTIVARIATE_REFERENCE_RANGE_EXCURSION: sustained excursions outside observed historical marginal ranges, reported separately because tree-based scores can saturate outside training split ranges. This is a reference coverage warning, not an engineering-limit violation or forest detection.
 - ISOLATION_FOREST_ANOMALY: negative scikit-learn score_samples, so higher means more unusual. Random seed and number of trees are configurable. Does not guarantee that all joint anomalies are detectable.
 
-Calibration exceedance fractions are descriptive, not independent validation or guaranteed false-alarm probabilities. Neither algorithm proves equipment failure, predicts time to failure, or establishes a causal sensor relationship. Correlated sampling, unrepresented operating modes, faulty reference data, and process changes can cause false positives. Both methods are separate findings, not fused confidence scores. STUMPY, combined sensor-health evidence and systematic benchmarking remain future work.
+Calibration exceedance fractions are descriptive, not independent validation or guaranteed false-alarm probabilities. Neither algorithm proves equipment failure, predicts time to failure, or establishes a causal sensor relationship. Correlated sampling, unrepresented operating modes, faulty reference data, and process changes can cause false positives. Both methods are separate findings, not fused confidence scores. See the temporal pattern, sensor-health assessment and benchmark guides for separate opt-in capabilities.
+
+Experimental options: `methods=("pca", "isolation_forest", "dynamic_pca")`, `dynamic_lags=2` and `range_mode="calibrated"`. Dynamic PCA uses past and present grid-aligned measurements with separate fit/calibration/current windows; it does not score initial lag positions. Calibrated range screening uses maximum standardized excess beyond training extrema and a held-out normal reference quantile. The original range mode remains the default. Both alternatives require domain validation.
 
 No cloud API, LLM or GPU is required. Do not publish employer-owned data or identifiers.
