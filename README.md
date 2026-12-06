@@ -364,3 +364,41 @@ pytest
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## Integration and deployment layer
+
+The optional runtime layer adds environment-backed settings, JSON logs, lightweight
+worker metrics, a Docker entry point, and PostgreSQL persistence. The core package
+still has no mandatory runtime dependencies.
+
+Install PostgreSQL support with:
+
+```bash
+pip install "historecon[postgres]"
+```
+
+The environment loader validates namespaced `HISTORECON_*` settings:
+
+```python
+from historecon import HistoreconSettings, PostgresEventStore
+
+settings = HistoreconSettings.from_env()
+if settings.database_url:
+    event_store = PostgresEventStore(settings.database_url)
+    event_store.initialize()  # run as a deployment migration step
+```
+
+Pass the shared store to `AlertManager(event_store=event_store)` and
+`NotificationDispatcher(..., delivery_store=event_store)` to persist alert
+lifecycle events and notification delivery state in PostgreSQL. Existing JSONL
+paths and constructor behaviour remain the default for local deployments.
+
+For container deployments, configure
+`HISTORECON_APP_FACTORY=your_package.worker:create_worker`. The factory receives
+`HistoreconSettings` and must return a configured `NotificationRetryWorker`.
+This keeps application-specific event sources and webhook secrets outside the
+generic package. See [the deployment guide](docs/deployment.md) for Docker,
+scheduled execution, configuration, and operational considerations.
+
+PostgreSQL integration tests run against a PostgreSQL 16 service in GitHub Actions.
