@@ -102,6 +102,10 @@ Optional historical rate thresholds, EWMA/CUSUM, PELT and paired sensor relation
 
 Learned low-variability screening and optional calibrated regression are described in [contextual models](docs/contextual-models.md). Not included in v0.3.0.
 
+## Multivariate intelligence (development)
+
+Optional PCA reconstruction-error and Isolation Forest sensor-group screening are described in [multivariate diagnostics](docs/multivariate.md). Not included in v0.3.0.
+
 ## Input schema
 
 Each observation is a mapping or record with:
