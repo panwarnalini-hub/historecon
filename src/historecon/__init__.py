@@ -16,6 +16,7 @@ from .intelligence import AvevaPIProfile, TagContext, InvestigationHypothesis, I
 from .sensor_health import SensorHealthConfig
 from .adaptive import AdaptiveConfig
 from .contextual import ContextualConfig
+from .multivariate import MultivariateConfig
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -44,6 +45,7 @@ __all__ = [
     "SensorHealthConfig",
     "AdaptiveConfig",
     "ContextualConfig",
+    "MultivariateConfig",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
