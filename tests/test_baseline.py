@@ -309,7 +309,7 @@ def test_regression_validation_selects_quadratic_when_holdout_improves():
     )).analyze(current, baseline_data=historical)
     validation = report.summary["regression_model_validation"][0]
     assert validation["selected_degree"] == 2
-    assert validation["nonlinearity_assessment"] == "QUADRATIC_IMPROVES_HOLDOUT"
+    assert validation["nonlinearity_assessment"] == "QUADRATIC_IMPROVES_WALK_FORWARD"
     assert validation["quadratic_holdout_rmse"] < validation["linear_holdout_rmse"]
 
 
@@ -349,3 +349,51 @@ def test_regression_validation_reports_insufficient_history():
         baseline_regression_min_points=30,
     )).analyze(current, baseline_data=historical)
     assert report.summary["regression_model_validation"][0]["validation_status"] == "INSUFFICIENT_HISTORY"
+
+
+def test_regression_uses_expanding_time_aware_validation_and_prediction_interval():
+    historical = []
+    for i in range(80):
+        load = float(i)
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i),
+            "value": 10.0 + 2.0 * load + (0.15 if i % 2 else -0.15),
+            "status": "Good", "operating_mode": "RUNNING", "operating_load": load,
+        })
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(100), "value": 90.0,
+        "status": "Good", "operating_mode": "RUNNING", "operating_load": 30.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_prediction_interval_coverage=0.90,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    validation = report.summary["regression_model_validation"][0]
+    assert validation["holdout_strategy"] == "expanding_window_walk_forward"
+    assert validation["walk_forward_prediction_count"] > 0
+    assert validation["prediction_interval_status"] == "CALIBRATED_FROM_WALK_FORWARD_ERRORS"
+    assert validation["prediction_interval_radius"] >= 0
+
+
+def test_regression_prediction_interval_blocks_small_residual_outlier_flags():
+    historical = []
+    for i in range(80):
+        load = float(i)
+        historical.append({
+            "tag": "PUMP-FLOW", "timestamp": moment(i),
+            "value": 10.0 + 2.0 * load + (0.2 if i % 2 else -0.2),
+            "status": "Good", "operating_load": load,
+        })
+    current = [{
+        "tag": "PUMP-FLOW", "timestamp": moment(100), "value": 70.1,
+        "status": "Good", "operating_load": 30.0,
+    }]
+    report = DiagnosticEngine(DiagnosticConfig(
+        baseline_regression_enabled=True,
+        baseline_regression_min_points=30,
+        baseline_regression_prediction_interval_coverage=0.95,
+        baseline_load_band_width=None,
+    )).analyze(current, baseline_data=historical)
+    assert not any(f.diagnostic_type == "LOAD_CONDITIONAL_REGRESSION_DEVIATION" for f in report.findings)
