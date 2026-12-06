@@ -32,14 +32,14 @@ jobs:
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           d=json.load(open("external-results.json"))
-          cases=d["tennessee"]["cases"] if "tennessee" in d else [d["hydraulic"]]
+          cases=d["tennessee"]["cases"] if "tennessee" in d else d["hydraulic"]["cases"]
           print("| Case | Method | Precision | Recall | F1 | FPR |")
           print("|---|---|---:|---:|---:|---:|")
           def fmt(x):
               return "N/A" if x is None else f"{x:.3f}"
           for c in cases:
               for method,m in c["metrics"].items():
-                  print("|",c.get("fault_id","hydraulic"),"|",method,"|"," | ".join(fmt(m[k]) for k in ("precision","recall","f1","false_positive_rate")),"|")
+                  print("|",c.get("fault_id",c.get("component","hydraulic")),"|",method,"|"," | ".join(fmt(m[k]) for k in ("precision","recall","f1","false_positive_rate")),"|")
           print("\n"+"\n".join("- "+s for s in d["limitations"]))
           PY
       - uses: actions/upload-artifact@v4
