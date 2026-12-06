@@ -115,7 +115,7 @@ def test_operating_modes_get_independent_baselines():
     assert len(findings) == 1
     assert findings[0].evidence["operating_mode"] == "HIGH_LOAD"
     assert findings[0].evidence["baseline_median"] == 100.0
-    assert findings[0].evidence["baseline_segmentation"] == "tag_and_operating_mode"
+    assert findings[0].evidence["baseline_segmentation"] == "tag_operating_mode_and_load_band"
 
 
 def test_mode_specific_baseline_does_not_fall_back_to_pooled_tag_history():
