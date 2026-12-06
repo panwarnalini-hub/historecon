@@ -26,6 +26,7 @@ class NormalizedObservation:
     engineering_max: Optional[float] = None
     source: Optional[str] = None
     is_recorded: bool = True
+    operating_mode: Optional[str] = None
 
 
 @dataclass
