@@ -28,6 +28,7 @@ class DiagnosticEngine:
             by_tag[obs.tag].append(obs)
 
         findings: List[Finding] = []
+        regression_validations = []
         bad_events = []
         for obs in observations:
             category = classify_status(obs.status, self.config)
