@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import isfinite
-from statistics import median, correlation
+from statistics import median, mean, stdev
 
 from .baseline import _quantile, _scale
 from .sensor_health import _good_numeric, _numeric
@@ -150,7 +150,8 @@ def _pelt(rows, center, scale, settings):
         raise ImportError("Install historecon[statistics] to use PELT") from exc
     if len(rows) < 2 * settings.change_min_size:
         return []
-    signal = [[(_numeric(r.value) - center) / scale] for r in rows]
+    import numpy as np
+    signal = np.asarray([[(_numeric(r.value) - center) / scale] for r in rows], dtype=float)
     return ruptures.Pelt(model="l2", min_size=settings.change_min_size, jump=1).fit(
         signal).predict(pen=settings.change_penalty)[:-1]
 
@@ -174,8 +175,13 @@ def _pair_groups(segments, pair):
 
 def _corr(pairs):
     try:
-        result = correlation([_numeric(a.value) for a, _ in pairs],
-                             [_numeric(b.value) for _, b in pairs])
+        x = [_numeric(a.value) for a, _ in pairs]
+        y = [_numeric(b.value) for _, b in pairs]
+        mx, my = mean(x), mean(y)
+        sx, sy = stdev(x), stdev(y)
+        if sx == 0 or sy == 0:
+            return None
+        result = max(-1.0, min(1.0, sum(((a-mx)/sx)*((b-my)/sy) for a,b in zip(x,y))/(len(x)-1)))
         return result if isfinite(result) else None
     except (ValueError, ArithmeticError):
         return None
@@ -214,7 +220,8 @@ def analyze_adaptive(current, historical, config, settings):
                       if len(rates) >= settings.min_reference_points - 1 else None)
         entry.update(status="SCREENED", reference_median=center, robust_scale=scale,
                      scale_method=method, rate_limit=rate_limit,
-                     drift_eligible=scale > 0, pelt_eligible=scale > 0 and settings.change_backend == "pelt")
+                     drift_eligible=scale > 0, rate_eligible=rate_limit is not None and rate_limit > 0,
+                     pelt_eligible=scale > 0 and settings.change_backend == "pelt" and any(len(run) >= 2 * settings.change_min_size for run in runs))
         base = {"reference_point_count": len(values), "reference_median": center,
                 "reference_robust_scale": scale, "scale_floor": settings.scale_floor}
         for run in runs:
