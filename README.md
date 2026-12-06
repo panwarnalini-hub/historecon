@@ -94,6 +94,10 @@ for examples and limitations.
 
 Opt-in cadence-aware incident consolidation, data eligibility and interpolated flatline screening are described in [sensor health guidance](docs/sensor-health.md). Not included in v0.3.0.
 
+## Adaptive statistical intelligence (development)
+
+Optional historical rate thresholds, EWMA/CUSUM, PELT and paired sensor relationship screening are described in [adaptive statistics guidance](docs/adaptive-statistics.md). Not included in v0.3.0.
+
 ## Input schema
 
 Each observation is a mapping or record with:
