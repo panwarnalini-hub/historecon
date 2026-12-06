@@ -65,6 +65,7 @@ class DiagnosticConfig:
     baseline_min_deviation: float = 0.0
     baseline_zero_spread_tolerance: float = 0.0
     baseline_incident_gap_seconds: float = 300.0
+    baseline_load_band_width: Optional[float] = 5.0
     range_violation_severity: str = "high"
 
     def __post_init__(self):
@@ -90,3 +91,5 @@ class DiagnosticConfig:
             raise ValueError("baseline deviation tolerances cannot be negative")
         if self.baseline_incident_gap_seconds < 0:
             raise ValueError("baseline_incident_gap_seconds cannot be negative")
+        if self.baseline_load_band_width is not None and self.baseline_load_band_width <= 0:
+            raise ValueError("baseline_load_band_width must be positive or None")
