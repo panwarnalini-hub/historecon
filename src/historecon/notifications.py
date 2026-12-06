@@ -139,7 +139,7 @@ class NotificationDispatcher:
         directory = os.path.dirname(os.path.abspath(self.delivery_path))
         os.makedirs(directory, exist_ok=True)
         with open(self.delivery_path, "a", encoding="utf-8") as stream:
-            stream.write(json.dumps(result, sort_keys=True, allow_nan=False) + "\\n")
+            stream.write(json.dumps(result, sort_keys=True, allow_nan=False) + "\n")
 
 
 def _now():
