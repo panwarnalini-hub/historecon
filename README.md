@@ -236,6 +236,42 @@ The initial rule opens one `PERSISTENT_DISTRIBUTION_SHIFT` alert per tag/operati
 
 The alert event log stores `OPENED`, `ACKNOWLEDGED` and `RECOVERED` events, while `alerts()` exposes the latest state. Acknowledgement returns `None` for unknown, recovered or already acknowledged alert IDs. Persistence is opt-in. This layer records alert events; it does not send email, SMS, webhooks or pager notifications. Integrate those delivery mechanisms downstream using the event log.
 
+### Webhook notification delivery
+
+Detection and alert lifecycle management do not perform network requests. Deliver events explicitly through a separate dispatcher:
+
+```python
+from historecon import ModelMonitor, NotificationDispatcher, WebhookAdapter
+
+monitor = ModelMonitor(
+    "monitoring/model-history.jsonl",
+    alert_path="monitoring/model-alert-events.jsonl",
+    distribution_shift_runs=3,
+)
+dispatcher = NotificationDispatcher(
+    adapters=[
+        WebhookAdapter(
+            "https://monitoring.example.com/hooks/historecon",
+            headers={"Authorization": "Bearer YOUR_TOKEN"},
+            timeout=10,
+        )
+    ],
+    delivery_path="monitoring/notification-deliveries.jsonl",
+)
+
+# Detection records events but never performs network requests.
+monitor.record(report, run_id="daily-2026-12-06")
+
+# Dispatch is an explicit, separately managed step.
+results = dispatcher.dispatch(monitor.alert_events())
+for result in results:
+    print(result["event_id"], result["status"], result["attempts"])
+```
+
+`WebhookAdapter` sends each event as a JSON HTTP POST and includes the event ID in the `Idempotency-Key` header. It accepts optional headers and a request timeout. Only HTTP and HTTPS URLs are accepted. `NotificationDispatcher` tracks delivery per event and adapter: successful deliveries are skipped on subsequent calls, while failed deliveries can be retried. Supply a persistent `delivery_path` to retain this deduplication state across process restarts. Delivery results are available through `dispatcher.deliveries()`.
+
+Delivery is at-least-once, not exactly-once: if the receiver accepts a request but the sender crashes before recording success, a retry may occur. Webhook receivers should deduplicate using the supplied idempotency key. Configure endpoint authentication and transport security according to your environment; avoid committing tokens or secrets to source control. The dispatcher does not implement scheduled polling, exponential backoff, dead-letter queues or concurrent multi-process coordination. Call it from your own scheduler/worker and use external coordination for distributed deployments.
+
 Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
 
 ### Model Health Dashboard
