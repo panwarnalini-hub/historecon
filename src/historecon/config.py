@@ -60,6 +60,11 @@ class DiagnosticConfig:
     noisy_stddev_threshold: Optional[float] = None
     rate_of_change_threshold: Optional[float] = None
     correlation_window_seconds: float = 300.0
+    baseline_min_points: int = 20
+    baseline_z_threshold: float = 3.5
+    baseline_min_deviation: float = 0.0
+    baseline_zero_spread_tolerance: float = 0.0
+    baseline_incident_gap_seconds: float = 300.0
     range_violation_severity: str = "high"
 
     def __post_init__(self):
@@ -77,3 +82,11 @@ class DiagnosticConfig:
             raise ValueError("incident_gap_seconds cannot be negative")
         if self.correlation_window_seconds < 0:
             raise ValueError("correlation_window_seconds cannot be negative")
+        if self.baseline_min_points < 2:
+            raise ValueError("baseline_min_points must be at least 2")
+        if self.baseline_z_threshold <= 0:
+            raise ValueError("baseline_z_threshold must be positive")
+        if self.baseline_min_deviation < 0 or self.baseline_zero_spread_tolerance < 0:
+            raise ValueError("baseline deviation tolerances cannot be negative")
+        if self.baseline_incident_gap_seconds < 0:
+            raise ValueError("baseline_incident_gap_seconds cannot be negative")
