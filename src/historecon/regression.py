@@ -107,7 +107,7 @@ def regression_analysis(current, historical, config):
                 first_observed=window[0][0].timestamp,
                 last_observed=window[-1][0].timestamp,
                 evidence={
-                    "baseline_method": "load_conditioned_polynomial_with_robust_residual_screening",
+                    "baseline_method": "ordinary_least_squares_with_robust_residual_screening" if degree == 1 else "quadratic_least_squares_with_robust_residual_screening",
                     "selected_model_degree": degree,
                     "model_validation": validation,
                     "baseline_point_count": len(points),
@@ -117,6 +117,8 @@ def regression_analysis(current, historical, config):
                     "historical_load_min": load_min,
                     "historical_load_max": load_max,
                     "model_coefficients_normalized_load": model,
+                    "regression_slope": model["coefficients"][1] / model["scale"],
+                    "regression_intercept": model["coefficients"][0] - (model["coefficients"][1] / model["scale"]) * model["center"],
                     "residual_center": residual_center,
                     "residual_robust_scale": residual_scale,
                     "residual_scale_method": scale_method,
