@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.0
+
+- Add external dataset validation for all 21 Tennessee Eastman process faults and the UCI hydraulic condition dataset, with explicit insufficient-reference reporting.
+- Add experimental lagged Dynamic PCA and optional held-out calibrated range screening. Existing defaults remain unchanged.
+- Document benchmark results, source attribution, deployment boundaries and known limitations.
+
 - Add opt-in context-safe incident envelopes retaining supported intervals and unflagged gaps, plus eight industrial-style synthetic stress scenarios and CI result artifacts.
 
 - Add optional phase-conditioned robust baseline and residual rate diagnostics, one-to-one interval and boundary event scoring, and a fixed hybrid profile evaluated on fresh synthetic seeds.
