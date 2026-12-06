@@ -1,6 +1,6 @@
 # Adaptive sensor health: initial screening
 
-Development feature; not included in v0.3.0. No extra dependencies.
+Available as an opt-in feature in v0.4.0. No extra dependencies.
 
 ```python
 from historecon import DiagnosticEngine, SensorHealthConfig, AvevaPIProfile

@@ -1,6 +1,6 @@
-# Temporal pattern intelligence (development)
+# Temporal pattern intelligence
 
-Install a development checkout with `pip install -e ".[patterns]"`. The published 0.3.0 package does not include this feature.
+Install with `pip install "historecon[patterns]"` (available in v0.4.0).
 
 ```python
 from historecon import DiagnosticEngine, AdaptiveConfig, PatternConfig

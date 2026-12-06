@@ -1,6 +1,6 @@
-# Adaptive statistical intelligence (development)
+# Adaptive statistical intelligence
 
-This optional increment is not included in 0.3.0. The default engine remains unchanged. Supply a reference period strictly earlier than the current window; the caller must verify representative operation and correct units. Explicit good status, finite values, unique timestamps, matching mode/load band and matching recorded/interpolated provenance are required. Unknown operating mode and interpolated samples require separate explicit opt-ins. Missing load is not proof of matched load.
+This optional increment is available in v0.4.0. The default engine remains unchanged. Supply a reference period strictly earlier than the current window; the caller must verify representative operation and correct units. Explicit good status, finite values, unique timestamps, matching mode/load band and matching recorded/interpolated provenance are required. Unknown operating mode and interpolated samples require separate explicit opt-ins. Missing load is not proof of matched load.
 
 ```python
 from historecon import DiagnosticEngine, AdaptiveConfig, SensorHealthConfig
@@ -20,7 +20,7 @@ report = DiagnosticEngine().analyze(
 print(report.summary["adaptive_statistics"])
 ```
 
-Install the development checkout with `pip install -e ".[statistics]"` for optional Ruptures PELT. Core screening uses the Python standard library.
+Install with `pip install "historecon[statistics]"` for optional Ruptures PELT. Core screening uses the Python standard library.
 
 - Adaptive rate-of-change limit: historical absolute rate quantile multiplied by a configured factor; zero or insufficient historical rates disable this screen.
 - Sustained deviation: robust median/MAD or IQR standardization, followed by two-sided CUSUM and EWMA thresholds; consecutive flagged samples form a finding. Zero scale disables these screens unless a positive caller-supplied scale floor is configured.

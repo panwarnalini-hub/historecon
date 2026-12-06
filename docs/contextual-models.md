@@ -1,6 +1,6 @@
-# Contextual sensor models (development)
+# Contextual sensor models
 
-Not available in published v0.3.0. Learned flatline screening has no new mandatory dependencies. Install the development checkout with `pip install -e ".[ml]"` for contextual regression.
+Available in v0.4.0. Learned flatline screening has no new mandatory dependencies. Install with `pip install "historecon[ml]"` for contextual regression.
 
 ```python
 from historecon import DiagnosticEngine, AdaptiveConfig, ContextualConfig
