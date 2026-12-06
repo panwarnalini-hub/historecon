@@ -29,13 +29,13 @@ jobs:
           d = json.load(open("reliability-results.json"))
           for split, v in d["splits"].items():
               print("##", split, "seeds:", v["seeds"])
-              print("| Method | Baseline F1 | Calibrated F1 | Delta | Baseline FPR | Calibrated FPR |")
-              print("|---|---:|---:|---:|---:|---:|")
+              print("| Method | Baseline F1 | Calibrated F1 | Hybrid F1 | Baseline event F1 | Hybrid event F1 | Hybrid FPR |")
+              print("|---|---:|---:|---:|---:|---:|---:|")
               def fmt(x):
                   return "N/A" if x is None else f"{x:.3f}"
-              a,b = (v["profiles"][p]["aggregate"] for p in ("baseline","calibrated"))
+              a,b,h = (v["profiles"][p]["aggregate"] for p in ("baseline","calibrated","hybrid"))
               for m in sorted(a):
-                  print("|", m, "|", " | ".join(map(fmt, (a[m]["f1"],b[m]["f1"],v["deltas"][m]["f1"],a[m]["false_positive_rate"],b[m]["false_positive_rate"]))), "|")
+                  print("|", m, "|", " | ".join(map(fmt, (a[m]["f1"],b[m]["f1"],h[m]["f1"],a[m]["event"]["f1"],h[m]["event"]["f1"],h[m]["false_positive_rate"]))), "|")
           print("\n", d["interpretation"])
           PY
       - uses: actions/upload-artifact@v4

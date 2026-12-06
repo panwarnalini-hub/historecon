@@ -5,8 +5,8 @@ from pathlib import Path
 
 from .benchmark import run_benchmark
 
-DEVELOPMENT_SEEDS = (42,)
-EVALUATION_SEEDS = (101, 202, 303, 404, 505)
+DEVELOPMENT_SEEDS = (42, 101, 202, 303, 404, 505)
+EVALUATION_SEEDS = (611, 722, 833, 944, 1055)
 
 
 def aggregate_runs(runs):
@@ -21,6 +21,10 @@ def aggregate_runs(runs):
         result[method] = dict(counts, precision=ratio(tp, tp+fp), recall=ratio(tp, tp+fn),
                               f1=ratio(2*tp, 2*tp+fp+fn), false_positive_rate=ratio(fp, fp+tn),
                               evaluated_scenarios=sum(r["evaluated_scenarios"] for r in rows))
+        if all("event" in row for row in rows):
+            ev = {k: sum(row["event"][k] for row in rows) for k in ("tp","fp","fn")}
+            et, ep, en = (ev[k] for k in ("tp","fp","fn"))
+            result[method]["event"] = dict(ev, precision=ratio(et,et+ep), recall=ratio(et,et+en), f1=ratio(2*et,2*et+ep+en))
     return result
 
 
@@ -33,7 +37,7 @@ def compare(full=True, development=DEVELOPMENT_SEEDS, evaluation=EVALUATION_SEED
               "interpretation": "Fixed synthetic profiles, not production calibration or independent plant validation."}
     for split, seeds in (("development", development), ("evaluation", evaluation)):
         profiles = {}
-        for profile in ("baseline", "calibrated"):
+        for profile in ("baseline", "calibrated", "hybrid"):
             runs = [run_benchmark(seed, full=full, profile=profile) for seed in seeds]
             profiles[profile] = {"runs": runs, "aggregate": aggregate_runs(runs)}
         a, b = (profiles[p]["aggregate"] for p in ("baseline", "calibrated"))
@@ -42,7 +46,13 @@ def compare(full=True, development=DEVELOPMENT_SEEDS, evaluation=EVALUATION_SEED
             deltas[method] = {k: b[method][k]-a[method][k]
                               if a[method][k] is not None and b[method][k] is not None else None
                               for k in ("precision", "recall", "f1", "false_positive_rate")}
-        result["splits"][split] = {"seeds": list(seeds), "profiles": profiles, "deltas": deltas}
+        hybrid = profiles["hybrid"]["aggregate"]
+        hybrid_deltas = {m: {k: hybrid[m][k]-a[m][k]
+                            if hybrid[m][k] is not None and a[m][k] is not None else None
+                            for k in ("precision","recall","f1","false_positive_rate")}
+                         for m in sorted(a.keys() & hybrid.keys())}
+        result["splits"][split] = {"seeds": list(seeds), "profiles": profiles,
+                                   "deltas": deltas, "hybrid_deltas": hybrid_deltas}
     return result
 
 
