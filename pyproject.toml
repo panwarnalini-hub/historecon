@@ -36,6 +36,7 @@ pandas = ["pandas>=1.5"]
 postgres = ["psycopg[binary]>=3.1"]
 statistics = ["ruptures>=1.1.9"]
 ml = ["numpy>=1.23", "scikit-learn>=1.2"]
+patterns = ["stumpy>=1.12,<2", "numpy>=1.23"]
 dev = ["pytest>=7", "build>=1", "ruff>=0.5", "twine>=5"]
 
 [tool.hatch.build.targets.wheel]
