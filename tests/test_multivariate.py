@@ -45,11 +45,26 @@ def test_joint_anomaly_inside_individual_sensor_ranges():
     json.dumps(found.to_dict(), allow_nan=False)
 
 
-def test_isolation_forest_detects_extreme_joint_region():
+def test_extreme_reference_excursion_even_if_forest_score_saturates():
     current = samples(n=30, start=240)
     for row in current:
         row["value"] += 100
     report = run(current, samples(), methods=("isolation_forest",))
+    assert "MULTIVARIATE_REFERENCE_RANGE_EXCURSION" in kinds(report)
+    assert "PCA_RECONSTRUCTION_ANOMALY" not in kinds(report)
+    assert report.summary["multivariate_intelligence"]["groups"][0]["reference_range_exceedance_count"] == 30
+
+
+def test_isolation_forest_detects_sparse_region():
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(42)
+    ref = samples()
+    for row, value in zip(ref, rng.normal(0, 1, (240, 2)).ravel()):
+        row["value"] = float(value)
+    current = samples(n=30, start=240)
+    for row in current:
+        row["value"] = 10.0
+    report = run(current, ref, methods=("isolation_forest",))
     assert "ISOLATION_FOREST_ANOMALY" in kinds(report)
     assert "PCA_RECONSTRUCTION_ANOMALY" not in kinds(report)
 
