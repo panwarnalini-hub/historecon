@@ -56,7 +56,7 @@ Each observation is a mapping or record with:
 | `engineering_min` | no | Optional lower engineering limit |
 | `engineering_max` | no | Optional upper engineering limit |
 | `source` | no | Optional source/interface identifier |
-| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |\n| `operating_mode` | no | Optional categorical operating state, e.g. `RUNNING` or `RECIRCULATION_ON` |\n| `operating_load` | no | Optional numeric load/context value used for continuous load-band segmentation (keep units consistent per tag) |
+| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |\n| `operating_mode` | no | Optional categorical operating state, e.g. `RUNNING` or `RECIRCULATION_ON` |\n| `operating_load` | no | Optional numeric load/context value used for load bands and regression conditioning (keep units consistent per tag) |
 
 Additional fields are ignored. Original input status is retained in finding evidence.
 
@@ -71,7 +71,7 @@ Additional fields are ignored. Original input status is retained in finding evid
 - Engineering range violations when limits are supplied.
 - Rate-of-change detection when a threshold is configured.
 - Cross-tag status correlation using anchored time windows.
-- Historical baseline deviation segmented by tag, operating mode and configurable continuous-load bands, using median and robust spread (MAD, with IQR fallback).
+- Historical baseline deviation segmented by tag, operating mode and configurable continuous-load bands, using median and robust spread (MAD, with IQR fallback).\n- Optional load-conditioned linear regression baselines with robust residual screening.
 - Suggested investigation ownership and evidence attached to every finding.
 
 Unrecognised status labels are `UNKNOWN`; users should supply source-specific mappings. Alarm labels are not automatically classified as bad quality.
@@ -124,6 +124,30 @@ report = DiagnosticEngine(config).analyze(current_data, baseline_data=historical
 ```
 
 The robust score is a screening statistic, not a probability or proof of abnormal equipment. When `operating_load` is provided, the default `baseline_load_band_width=5.0` groups numeric loads into half-open bands such as [40, 45) and [45, 50). Load units are defined by your input data; use consistent units for a given tag in current and historical data. Each comparison requires the same tag, categorical mode and load band. Historecon does not fall back to neighbouring or pooled load bands when history is insufficient. Set `baseline_load_band_width=None` to disable load segmentation. If `operating_mode` is supplied, each tag is compared only with historical observations carrying the same mode label (matching is case-insensitive). Historecon deliberately does not fall back to a pooled tag baseline when a mode has insufficient history; it skips that comparison instead of mixing unlike operating states.\n\nExample: derive a stable mode label from process context (such as a validated load band or equipment state) and include it on both current and historical rows:\n\n```python\ncurrent_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-12-01T06:00:00Z\", \"value\": 120.0,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n]\nhistorical_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-11-30T06:00:00Z\", \"value\": 118.5,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n    # Include enough representative HIGH_LOAD points for this tag.\n]\nreport = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)\n```\n\nYou can use a composite label when several dimensions define a state, for example `HIGH_LOAD|RECIRCULATION_ON`. Historecon does not infer operating modes from raw process values: derive and validate those labels in your data preparation layer. Load bands approximate continuous conditioning; they do not interpolate between load values or model trends within a band. Narrower bands increase specificity but require more history. Wider bands provide more samples but may mix different operating behaviour. A regression-based conditional baseline is a possible later extension.
+
+
+### Load-conditioned regression (optional)
+
+Enable a separate regression diagnostic when the expected signal value changes continuously with operating load. The existing median/MAD load-band baseline remains available and unchanged; regression is opt-in and emits a distinct finding type.
+
+```python
+config = DiagnosticConfig(
+    baseline_regression_enabled=True,
+    baseline_regression_min_points=30,
+    baseline_regression_z_threshold=3.5,
+    baseline_regression_min_deviation=0.0,
+)
+report = DiagnosticEngine(config).analyze(
+    current_data,
+    baseline_data=historical_data,
+)
+```
+
+Both historical and current rows need a numeric `operating_load`. Historecon fits a per-tag, per-operating-mode ordinary least-squares line from eligible historical observations, then screens current residuals using robust residual spread (MAD, with IQR fallback). Bad-quality, unknown-status and interpolated observations are excluded. It requires enough historical points and load variation, and does not extrapolate beyond the historical load range. Missing operating modes are grouped only with other missing-mode observations.
+
+Regression findings use the distinct type `LOAD_CONDITIONAL_REGRESSION_DEVIATION` and include the fitted intercept/slope, historical load range, predicted values, residuals, robust scale and thresholds. The method is a screening diagnostic, not a physical model: validate linearity, residual patterns, operating-state coverage and process context before relying on it. It does not currently model nonlinear load relationships, interactions between multiple process variables, time dependence or uncertainty in the fitted prediction.
+
+The regression diagnostic is disabled by default. Its default minimum history is 30 points. It can run alongside the existing band-based diagnostic; set `baseline_load_band_width=None` if you want to disable band comparisons independently.
 
 ## Pandas
 
