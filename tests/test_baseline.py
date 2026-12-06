@@ -312,7 +312,7 @@ def test_regression_validation_selects_quadratic_when_holdout_improves():
     validation = report.summary["regression_model_validation"][0]
     assert validation["selected_degree"] == 2
     assert validation["nonlinearity_assessment"] == "QUADRATIC_IMPROVES_WALK_FORWARD"
-    assert validation["quadratic_holdout_rmse"] < validation["linear_holdout_rmse"]
+    assert validation["quadratic_walk_forward_rmse"] < validation["linear_walk_forward_rmse"]
 
 
 def test_regression_validation_is_reported_without_anomaly_findings():
