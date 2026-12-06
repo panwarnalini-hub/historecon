@@ -90,6 +90,10 @@ enriches existing findings with ranked troubleshooting hypotheses; it does not
 connect to PI or change the detection results. See [source-aware intelligence](docs/source-intelligence.md)
 for examples and limitations.
 
+## Sensor health screening (development)
+
+Opt-in cadence-aware incident consolidation, data eligibility and interpolated flatline screening are described in [sensor health guidance](docs/sensor-health.md). Not included in v0.3.0.
+
 ## Input schema
 
 Each observation is a mapping or record with:
