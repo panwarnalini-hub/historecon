@@ -11,7 +11,7 @@ def _report(status, run, rmse, coverage, count=12):
             "selected_model_walk_forward_r_squared": 0.95,
             "walk_forward_prediction_count": 50,
             "prediction_interval_coverage": 0.95,
-            "prediction_interval_status": "CALIBRATED_FROM_WALK_FORWARD_ERRORS",
+            "prediction_interval_status": ("INSUFFICIENT_CALIBRATION" if coverage is None else "CALIBRATED_FROM_WALK_FORWARD_ERRORS"),
             "current_prediction_intervals": [
                 {"lower": 9.0, "upper": 11.0, "observed_value": 10.0 if coverage >= 0.9 else 12.0}
                 for _ in range(count)
