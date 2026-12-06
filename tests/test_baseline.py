@@ -376,7 +376,7 @@ def test_regression_uses_expanding_time_aware_validation_and_prediction_interval
     assert validation["holdout_strategy"] == "expanding_window_walk_forward"
     assert validation["walk_forward_prediction_count"] > 0
     assert validation["prediction_interval_status"] == "CALIBRATED_FROM_WALK_FORWARD_ERRORS"
-    assert validation["prediction_interval_radius"] >= 0
+    assert validation["prediction_interval_radius_at_minimum_load"] >= 0
 
 
 def test_regression_prediction_interval_blocks_small_residual_outlier_flags():
