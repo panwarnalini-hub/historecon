@@ -5,6 +5,7 @@ from typing import List, Optional
 import math
 
 from .baseline import historical_baseline_findings
+from .regression import regression_baseline_findings
 from .classifier import classify_status
 from .config import DiagnosticConfig
 from .models import DiagnosticReport, Finding, StatusCategory
@@ -47,6 +48,10 @@ class DiagnosticEngine:
             findings.extend(historical_baseline_findings(
                 observations, baseline_observations, self.config
             ))
+            if self.config.baseline_regression_enabled:
+                findings.extend(regression_baseline_findings(
+                    observations, baseline_observations, self.config
+                ))
 
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
