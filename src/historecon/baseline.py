@@ -37,8 +37,14 @@ def _mode_key(mode):
     return None if mode is None else mode.strip().casefold()
 
 
+def _load_band(load, width):
+    if load is None or width is None:
+        return None
+    return int(load // width)
+
+
 def historical_baseline_findings(current, historical, config):
-    """Compare current values only with the same tag and operating mode."""
+    """Compare values only with matching tag, operating mode and load band."""
     baseline_values = defaultdict(list)
     baseline_labels = {}
     for row in historical:
@@ -46,7 +52,7 @@ def historical_baseline_findings(current, historical, config):
         if not row.is_recorded or category not in {StatusCategory.GOOD, StatusCategory.NOT_PROVIDED}:
             continue
         if _is_number(row.value):
-            key = (row.tag, _mode_key(row.operating_mode))
+            key = (row.tag, _mode_key(row.operating_mode), _load_band(row.operating_load, config.baseline_load_band_width))
             baseline_values[key].append(float(row.value))
             baseline_labels[key] = row.operating_mode
 
@@ -63,7 +69,7 @@ def historical_baseline_findings(current, historical, config):
 
     findings = []
     for key, rows in current_values.items():
-        tag, mode_key = key
+        tag, mode_key, load_band = key
         values = baseline_values.get(key, [])
         if len(values) < config.baseline_min_points:
             # Never fall back to a pooled tag baseline: it can mix unlike operating states.
@@ -109,6 +115,10 @@ def historical_baseline_findings(current, historical, config):
                     "current_deviation_point_count": len(window),
                     "operating_mode": baseline_labels.get(key) or current_labels.get(key),
                     "operating_mode_key": mode_key,
+                    "operating_load_band_index": load_band,
+                    "operating_load_band_min": (load_band * config.baseline_load_band_width) if load_band is not None else None,
+                    "operating_load_band_max": ((load_band + 1) * config.baseline_load_band_width) if load_band is not None else None,
+                    "operating_load_band_width": config.baseline_load_band_width,
                     "baseline_median": center,
                     "baseline_robust_scale": scale,
                     "scale_method": scale_method,
@@ -121,8 +131,8 @@ def historical_baseline_findings(current, historical, config):
                     "minimum_absolute_deviation": config.baseline_min_deviation,
                     "incident_number_for_tag_and_mode": incident_number,
                     "recorded_values_only": True,
-                    "baseline_segmentation": "tag_and_operating_mode",
-                    "interpretation": "Deviation from the historical reference for this operating mode; investigate process context before attributing cause.",
+                    "baseline_segmentation": "tag_operating_mode_and_load_band",
+                    "interpretation": "Deviation from the historical reference for this operating mode and load band; investigate process context before attributing cause.",
                 },
                 confidence="moderate" if len(window) > 1 else "low",
                 suggested_owner="OPERATIONS",
