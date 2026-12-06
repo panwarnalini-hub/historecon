@@ -143,7 +143,7 @@ report = DiagnosticEngine(config).analyze(
 )
 ```
 
-Both historical and current rows need a numeric `operating_load`. Historecon fits a per-tag, per-operating-mode ordinary least-squares line from eligible historical observations, then screens current residuals using robust residual spread (MAD, with IQR fallback). Bad-quality, unknown-status and interpolated observations are excluded. It requires enough historical points and load variation, and does not extrapolate beyond the historical load range. The report summary also exposes a `regression_model_validation` entry for each tag/mode group, even when no anomaly finding is emitted. Validation uses expanding-window walk-forward predictions: each validation segment is predicted only from earlier historical observations. Missing operating modes are grouped only with other missing-mode observations.
+Both historical and current rows need a numeric `operating_load`. Historecon fits a per-tag, per-operating-mode ordinary least-squares line from eligible historical observations, then screens current residuals using robust residual spread (MAD, with IQR fallback). Bad-quality, unknown-status and interpolated observations are excluded. It requires enough historical points and load variation, and does not extrapolate beyond the historical load range. The report summary also exposes a `regression_model_validation` entry for each tag/mode group, even when no anomaly finding is emitted. Each entry includes `model_reliability_status` so downstream systems can gate or qualify use of the diagnostic. Validation uses expanding-window walk-forward predictions: each validation segment is predicted only from earlier historical observations. Missing operating modes are grouped only with other missing-mode observations.
 
 Regression findings use the distinct type `LOAD_CONDITIONAL_REGRESSION_DEVIATION` and include the fitted intercept/slope, historical load range, predicted values, residuals, robust scale and thresholds. The method is a screening diagnostic, not a physical model: validate linearity, residual patterns, operating-state coverage and process context before relying on it. It does not currently model nonlinear load relationships, interactions between multiple process variables, time dependence or uncertainty in the fitted prediction.
 
@@ -153,12 +153,25 @@ Validation uses a deterministic interleaved holdout (every fifth timestamp-order
 
 Walk-forward absolute prediction errors are used to calculate a finite-sample, conformal-style prediction interval conditioned on operating load. For each current load, Historecon selects a neighbourhood of calibration errors at nearby loads and calculates a local upper quantile, allowing intervals to widen where historical errors are larger. The default target coverage is 95%, configurable with `baseline_regression_prediction_interval_coverage`; the minimum local neighbourhood defaults to 20 and is configurable with `baseline_regression_interval_min_points`. Current prediction intervals are exposed in `regression_model_validation` under `current_prediction_intervals`. A current point must fall outside its load-local interval and meet the existing robust residual and minimum-deviation criteria before a regression anomaly is emitted. If there are too few chronological holdout predictions to calibrate an interval, Historecon reports insufficient calibration and does not emit regression anomaly findings for that group. This deliberately favours withholding a claim over treating model uncertainty as an equipment anomaly. The interval is an empirical screening interval, not a guaranteed coverage promise under serial dependence or distribution shift. Local calibration can fall back to the full available calibration set when too few nearby errors are available; if the sample cannot support the requested upper quantile, the interval is withheld rather than fabricated. This is a simple nearest-load calibration strategy, not a formal conditional-conformal guarantee.
 
+Model reliability is reported independently from individual anomaly findings:
+
+| Status | Meaning |
+|---|---|
+| `TRUSTWORTHY` | Walk-forward fit meets the configured quality threshold and a prediction interval is available; no current-window residual shift was detected. |
+| `WEAK_FIT` | Walk-forward fit quality is below the configured R-squared threshold, or validation is insufficient to establish a reliable fit. |
+| `INSUFFICIENT_CALIBRATION` | There are not enough walk-forward errors to support the requested prediction interval. |
+| `DISTRIBUTION_SHIFT_SUSPECTED` | A sufficiently large current window has a median signed residual materially different from the walk-forward calibration residuals. |
+
+The reliability precedence is `INSUFFICIENT_CALIBRATION`, then `DISTRIBUTION_SHIFT_SUSPECTED`, then `WEAK_FIT`, then `TRUSTWORTHY`. Distribution-shift screening requires at least `baseline_regression_shift_min_points` current observations (default 5) and compares the current median residual with the walk-forward residual centre using a robust scale. It is an exploratory screening heuristic, not a formal drift test; a small current window cannot establish absence of drift. A `TRUSTWORTHY` status does not prove a physical model or equipment health, and downstream consumers should still inspect validation metrics and process context.
+
 Relevant settings:
 - `baseline_regression_nonlinear_improvement`: minimum relative holdout RMSE improvement required to select quadratic (default `0.15`).
 - `baseline_regression_min_r_squared`: minimum holdout R-squared used to label fit quality (default `0.5`).
 - `baseline_regression_variance_ratio_threshold`: high/low load residual robust-scale ratio that flags suspected heteroscedasticity (default `3.0`).
 - `baseline_regression_prediction_interval_coverage`: target empirical prediction interval coverage (default `0.95`, must be between 0.5 and 1).
 - `baseline_regression_interval_min_points`: minimum nearby calibration errors for local interval estimation (default `20`, at least `5`).
+- `baseline_regression_shift_min_points`: minimum current observations required for residual-shift screening (default `5`, at least `3`).
+- `baseline_regression_shift_z_threshold`: robust residual-shift score that marks suspected distribution shift (default `3.5`).
 
 The current quadratic candidate is intentionally modest: it detects a simple curved relationship, not arbitrary nonlinear dynamics. Holdout quality depends on historical coverage and operating conditions; walk-forward validation better respects chronology, but serial dependence, changing operating regimes and distribution shift can still weaken calibration. Prediction intervals are not formal guarantees under those conditions. Validate model diagnostics with domain knowledge before using them operationally.
 
