@@ -236,12 +236,15 @@ The initial rule opens one `PERSISTENT_DISTRIBUTION_SHIFT` alert per tag/operati
 
 The alert event log stores `OPENED`, `ACKNOWLEDGED` and `RECOVERED` events, while `alerts()` exposes the latest state. Acknowledgement returns `None` for unknown, recovered or already acknowledged alert IDs. Persistence is opt-in. This layer records alert events; it does not send email, SMS, webhooks or pager notifications. Integrate those delivery mechanisms downstream using the event log.
 
-### Webhook notification delivery
+### Notification adapters and retry worker
 
-Detection and alert lifecycle management do not perform network requests. Deliver events explicitly through a separate dispatcher:
+Detection and alert lifecycle management never perform network requests. Configure vendor-specific adapters separately:
 
 ```python
-from historecon import ModelMonitor, NotificationDispatcher, WebhookAdapter
+from historecon import (
+    ModelMonitor, NotificationDispatcher, NotificationRetryWorker,
+    SlackWebhookAdapter, TeamsWebhookAdapter,
+)
 
 monitor = ModelMonitor(
     "monitoring/model-history.jsonl",
@@ -250,27 +253,46 @@ monitor = ModelMonitor(
 )
 dispatcher = NotificationDispatcher(
     adapters=[
-        WebhookAdapter(
-            "https://monitoring.example.com/hooks/historecon",
-            headers={"Authorization": "Bearer YOUR_TOKEN"},
-            timeout=10,
-        )
+        SlackWebhookAdapter("https://hooks.slack.com/services/WORKSPACE/CHANNEL/TOKEN"),
+        TeamsWebhookAdapter("https://example.webhook.office.com/workflows/WORKFLOW/trigger"),
     ],
     delivery_path="monitoring/notification-deliveries.jsonl",
+    base_retry_seconds=30,
+    max_retry_seconds=3600,
+    max_attempts=8,
+)
+worker = NotificationRetryWorker(
+    dispatcher,
+    event_source=monitor.alert_events,
+    poll_interval_seconds=30,
 )
 
-# Detection records events but never performs network requests.
+# Detection records lifecycle events. It does not send messages.
 monitor.record(report, run_id="daily-2026-12-06")
 
-# Dispatch is an explicit, separately managed step.
-results = dispatcher.dispatch(monitor.alert_events())
-for result in results:
-    print(result["event_id"], result["status"], result["attempts"])
+# Run once from a scheduler, or use run_forever in a dedicated worker process.
+results = worker.run_once()
+# worker.run_forever(stop_event=threading.Event())
 ```
 
-`WebhookAdapter` sends each event as a JSON HTTP POST and includes the event ID in the `Idempotency-Key` header. It accepts optional headers and a request timeout. Only HTTP and HTTPS URLs are accepted. `NotificationDispatcher` tracks delivery per event and adapter: successful deliveries are skipped on subsequent calls, while failed deliveries can be retried. Supply a persistent `delivery_path` to retain this deduplication state across process restarts. Delivery results are available through `dispatcher.deliveries()`.
+`SlackWebhookAdapter` formats events as Slack Block Kit messages. `TeamsWebhookAdapter` sends an Adaptive Card payload to a Microsoft Teams Workflows webhook endpoint configured to accept Adaptive Cards. `WebhookAdapter` remains available for generic JSON HTTP endpoints. All adapters use the event ID as an `Idempotency-Key`.
 
-Delivery is at-least-once, not exactly-once: if the receiver accepts a request but the sender crashes before recording success, a retry may occur. Webhook receivers should deduplicate using the supplied idempotency key. Configure endpoint authentication and transport security according to your environment; avoid committing tokens or secrets to source control. The dispatcher does not implement scheduled polling, exponential backoff, dead-letter queues or concurrent multi-process coordination. Call it from your own scheduler/worker and use external coordination for distributed deployments.
+The dispatcher persists delivery attempts, failures, next-attempt timestamps and successful delivery state when `delivery_path` is supplied. Failed requests are retried with exponential backoff, capped by `max_retry_seconds`. `max_attempts` optionally moves exhausted deliveries to `GAVE_UP`; leave it as `None` for unbounded retries. `NotificationRetryWorker.run_once()` is scheduler-friendly; `run_forever()` provides a simple polling loop that can be stopped with a threading.Event-like object.
+
+Delivery is at-least-once, not exactly-once. A receiver should deduplicate by idempotency key because a sender crash after remote acceptance but before local persistence can result in a retry. The retry ledger is append-only JSONL, but does not provide concurrent multi-process coordination, jitter, a dead-letter queue or exactly-once guarantees. Secure webhook URLs and credentials as secrets; do not commit them to source control.
+
+### Delivery health in the dashboard
+
+Pass the dispatcher to the dashboard renderer to include current delivery states, adapter, attempt count, next retry time and last error:
+
+```python
+monitor.render_dashboard(
+    "reports/model-health.html",
+    notification_dispatcher=dispatcher,
+)
+```
+
+The dashboard reports delivered, failed/retry-scheduled and exhausted deliveries. It is a snapshot of the dispatcher's current ledger, not a live view.
 
 Alert JSONL persistence is append-only but is not safe for concurrent multi-process writers. Retention policies, distributed locking/coordination, scheduled notification delivery and automated remediation are not implemented. For concurrent or distributed deployments, use an external transactional event store and coordination layer rather than sharing local JSONL files between writers.
 
