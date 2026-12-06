@@ -4,11 +4,13 @@
 
 Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
 
-It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Pandas support is optional.
+It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.2.0 is a public beta; API and persistence formats may evolve. Pandas support is optional.
 
 > **Important:** Historecon identifies patterns that warrant investigation. It does not prove physical root cause, instrument failure, or process safety conditions. Validate findings with domain experts and source-system semantics.
 
 ## Install
+
+Supported Python versions: 3.9–3.12 (tested on Linux). Before the first PyPI publication, install from the source checkout using `python -m pip install .`.
 
 ```bash
 pip install historecon
@@ -56,7 +58,9 @@ Each observation is a mapping or record with:
 | `engineering_min` | no | Optional lower engineering limit |
 | `engineering_max` | no | Optional upper engineering limit |
 | `source` | no | Optional source/interface identifier |
-| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |\n| `operating_mode` | no | Optional categorical operating state, e.g. `RUNNING` or `RECIRCULATION_ON` |\n| `operating_load` | no | Optional numeric load/context value used for load bands and regression conditioning (keep units consistent per tag) |
+| `is_recorded` | no | Whether value is recorded rather than interpolated; defaults to `True` |
+| `operating_mode` | no | Optional categorical operating state, e.g. `RUNNING` or `RECIRCULATION_ON` |
+| `operating_load` | no | Optional numeric load/context value used for load bands and regression conditioning (keep units consistent per tag) |
 
 Additional fields are ignored. Original input status is retained in finding evidence.
 
@@ -71,7 +75,8 @@ Additional fields are ignored. Original input status is retained in finding evid
 - Engineering range violations when limits are supplied.
 - Rate-of-change detection when a threshold is configured.
 - Cross-tag status correlation using anchored time windows.
-- Historical baseline deviation segmented by tag, operating mode and configurable continuous-load bands, using median and robust spread (MAD, with IQR fallback).\n- Optional load-conditioned linear regression baselines with robust residual screening.
+- Historical baseline deviation segmented by tag, operating mode and configurable continuous-load bands, using median and robust spread (MAD, with IQR fallback).
+- Optional load-conditioned linear regression baselines with robust residual screening.
 - Suggested investigation ownership and evidence attached to every finding.
 
 Unrecognised status labels are `UNKNOWN`; users should supply source-specific mappings. Alarm labels are not automatically classified as bad quality.
@@ -123,7 +128,24 @@ config = DiagnosticConfig(
 report = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)
 ```
 
-The robust score is a screening statistic, not a probability or proof of abnormal equipment. When `operating_load` is provided, the default `baseline_load_band_width=5.0` groups numeric loads into half-open bands such as [40, 45) and [45, 50). Load units are defined by your input data; use consistent units for a given tag in current and historical data. Each comparison requires the same tag, categorical mode and load band. Historecon does not fall back to neighbouring or pooled load bands when history is insufficient. Set `baseline_load_band_width=None` to disable load segmentation. If `operating_mode` is supplied, each tag is compared only with historical observations carrying the same mode label (matching is case-insensitive). Historecon deliberately does not fall back to a pooled tag baseline when a mode has insufficient history; it skips that comparison instead of mixing unlike operating states.\n\nExample: derive a stable mode label from process context (such as a validated load band or equipment state) and include it on both current and historical rows:\n\n```python\ncurrent_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-12-01T06:00:00Z\", \"value\": 120.0,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n]\nhistorical_data = [\n    {\"tag\": \"PUMP_101_FLOW\", \"timestamp\": \"2026-11-30T06:00:00Z\", \"value\": 118.5,\n     \"status\": \"Good\", \"operating_mode\": \"HIGH_LOAD\"},\n    # Include enough representative HIGH_LOAD points for this tag.\n]\nreport = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)\n```\n\nYou can use a composite label when several dimensions define a state, for example `HIGH_LOAD|RECIRCULATION_ON`. Historecon does not infer operating modes from raw process values: derive and validate those labels in your data preparation layer. Load bands approximate continuous conditioning; they do not interpolate between load values or model trends within a band. Narrower bands increase specificity but require more history. Wider bands provide more samples but may mix different operating behaviour. A regression-based conditional baseline is a possible later extension.
+The robust score is a screening statistic, not a probability or proof of abnormal equipment. When `operating_load` is provided, the default `baseline_load_band_width=5.0` groups numeric loads into half-open bands such as [40, 45) and [45, 50). Load units are defined by your input data; use consistent units for a given tag in current and historical data. Each comparison requires the same tag, categorical mode and load band. Historecon does not fall back to neighbouring or pooled load bands when history is insufficient. Set `baseline_load_band_width=None` to disable load segmentation. If `operating_mode` is supplied, each tag is compared only with historical observations carrying the same mode label (matching is case-insensitive). Historecon deliberately does not fall back to a pooled tag baseline when a mode has insufficient history; it skips that comparison instead of mixing unlike operating states.
+
+Example: derive a stable mode label from process context (such as a validated load band or equipment state) and include it on both current and historical rows:
+
+```python
+current_data = [
+    {"tag": "PUMP_101_FLOW", "timestamp": "2026-12-01T06:00:00Z", "value": 120.0,
+     "status": "Good", "operating_mode": "HIGH_LOAD"},
+]
+historical_data = [
+    {"tag": "PUMP_101_FLOW", "timestamp": "2026-11-30T06:00:00Z", "value": 118.5,
+     "status": "Good", "operating_mode": "HIGH_LOAD"},
+    # Include enough representative HIGH_LOAD points for this tag.
+]
+report = DiagnosticEngine(config).analyze(current_data, baseline_data=historical_data)
+```
+
+You can use a composite label when several dimensions define a state, for example `HIGH_LOAD|RECIRCULATION_ON`. Historecon does not infer operating modes from raw process values: derive and validate those labels in your data preparation layer. Load bands approximate continuous conditioning; they do not interpolate between load values or model trends within a band. Narrower bands increase specificity but require more history. Wider bands provide more samples but may mix different operating behaviour. A regression-based conditional baseline is a possible later extension.
 
 
 ### Load-conditioned regression (optional)
@@ -149,7 +171,7 @@ Regression findings use the distinct type `LOAD_CONDITIONAL_REGRESSION_DEVIATION
 
 The regression diagnostic is disabled by default. Its default minimum history is 30 points. It can run alongside the existing band-based diagnostic; set `baseline_load_band_width=None` if you want to disable band comparisons independently.
  
-Validation uses a deterministic interleaved holdout (every fifth timestamp-ordered historical point). It reports holdout RMSE and R-squared, compares linear and quadratic candidate RMSE, and selects the quadratic model only when its holdout RMSE improves by at least `baseline_regression_nonlinear_improvement` (default 15%). The default minimum R-squared for an acceptable fit is 0.5. Residual robust scale is compared between lower- and higher-load halves; a ratio at or above `baseline_regression_variance_ratio_threshold` (default 3.0) marks possible load-dependent variance. This is a transparent screening heuristic, not a formal statistical test.
+Validation uses expanding-window walk-forward predictions. It reports out-of-sample RMSE and R-squared, compares linear and quadratic candidate RMSE, and selects the quadratic model only when its holdout RMSE improves by at least `baseline_regression_nonlinear_improvement` (default 15%). The default minimum R-squared for an acceptable fit is 0.5. Residual robust scale is compared between lower- and higher-load halves; a ratio at or above `baseline_regression_variance_ratio_threshold` (default 3.0) marks possible load-dependent variance. This is a transparent screening heuristic, not a formal statistical test.
 
 Walk-forward absolute prediction errors are used to calculate a finite-sample, conformal-style prediction interval conditioned on operating load. For each current load, Historecon selects a neighbourhood of calibration errors at nearby loads and calculates a local upper quantile, allowing intervals to widen where historical errors are larger. The default target coverage is 95%, configurable with `baseline_regression_prediction_interval_coverage`; the minimum local neighbourhood defaults to 20 and is configurable with `baseline_regression_interval_min_points`. Current prediction intervals are exposed in `regression_model_validation` under `current_prediction_intervals`. A current point must fall outside its load-local interval and meet the existing robust residual and minimum-deviation criteria before a regression anomaly is emitted. If there are too few chronological holdout predictions to calibrate an interval, Historecon reports insufficient calibration and does not emit regression anomaly findings for that group. This deliberately favours withholding a claim over treating model uncertainty as an equipment anomaly. The interval is an empirical screening interval, not a guaranteed coverage promise under serial dependence or distribution shift. Local calibration can fall back to the full available calibration set when too few nearby errors are available; if the sample cannot support the requested upper quantile, the interval is withheld rather than fabricated. This is a simple nearest-load calibration strategy, not a formal conditional-conformal guarantee.
 
@@ -348,11 +370,17 @@ Confidence describes strength of the observed pattern, not certainty about root 
 - Frozen detection needs suitable recorded values and enough observations. Interpolated data is excluded when `is_recorded=False`.
 - A flat signal may be legitimate. Historecon reports a flatline pattern, not a confirmed failed sensor.
 - Historical baseline quality depends on representative reference data and explicit quality labels.
-- Mode-specific baselines require reliable `operating_mode` labels on both current and historical observations; labels are not inferred.\n- Load-band baselines require a numeric `operating_load` value with consistent units on both current and historical observations. Missing load is treated as its own unsegmented group; it is never mixed with a numeric load band.\n- Load bands do not model within-band trends, time-of-day seasonality or all process transitions.
+- Mode-specific baselines require reliable `operating_mode` labels on both current and historical observations; labels are not inferred.
+- Load-band baselines require a numeric `operating_load` value with consistent units on both current and historical observations. Missing load is treated as its own unsegmented group; it is never mixed with a numeric load band.
+- Load bands do not model within-band trends, time-of-day seasonality or all process transitions.
 - Stale detection needs a meaningful expected sampling interval.
 - Cross-tag correlation indicates temporal coincidence, not causation.
 - Source-specific status mappings must be configured by the user.
 - Processing is currently in-memory. Large-scale Spark/Polars adapters and persistence integrations are future work.
+
+## Deployment boundary
+
+Use one active notification dispatcher per delivery ledger and one alert writer per event stream. PostgreSQL persistence is optional and does not currently implement distributed delivery claiming or transactional alert lifecycle deduplication. Use a supervisor and receiver-side idempotency; do not run competing workers against the same stream. See [deployment guide](docs/deployment.md).
 
 ## Development
 
