@@ -117,7 +117,7 @@ class ModelMonitor:
         directory = os.path.dirname(os.path.abspath(self.history_path))
         os.makedirs(directory, exist_ok=True)
         with open(self.history_path, "a", encoding="utf-8") as stream:
-            stream.write(json.dumps(snapshot, sort_keys=True, allow_nan=False) + "\\n")
+            stream.write(json.dumps(snapshot, sort_keys=True, allow_nan=False) + "\n")
 
 
 def _model_key(tag, mode):
