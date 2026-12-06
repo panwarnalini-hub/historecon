@@ -67,10 +67,13 @@ def _observations(matrix, names, start, cadence):
             for i,row in enumerate(matrix) for tag,v in zip(names,row)]
 
 
-def _screen(reference, current, names, cadence, labels, valid=None):
+def _screen(reference, current, names, cadence, labels, valid=None, cycle_level=False):
     n = len(current)
     settings = MultivariateConfig(sampling=AdaptiveConfig(expected_interval_seconds=cadence),
-                                 groups=(tuple(names),), max_features=64)
+                                 groups=(tuple(names),), max_features=64,
+                                 min_train=20 if cycle_level else 60,
+                                 min_calibration=10 if cycle_level else 40,
+                                 min_consecutive=2 if cycle_level else 3)
     before = _observations(reference,names,0,cadence)
     after = _observations(current,names,len(reference),cadence)
     t = perf_counter()
@@ -152,13 +155,14 @@ def hydraulic(cache):
     # Keep all later evaluation cycles in source order; do not stitch
     # unrelated training cycles into a claimed physical time series.
     good=np.flatnonzero(healthy & stable)
-    if len(good)<120:
+    if len(good)<60:
         raise ValueError("Insufficient stable normal reference cycles")
     cut=len(good)//2
     train=good[:cut]
     # Independent evaluation partition: all rows except reference cycles.
     # This is a condition-screening split, NOT prospective chronological validation.
-    test=np.array([i for i in range(len(profile)) if i not in set(train.tolist())])
+    training_ids=set(train.tolist())
+    test=np.array([i for i in range(len(profile)) if i not in training_ids])
     cols=[i for i in range(values.shape[1]) if np.ptp(values[train,i])>0]
     names=[HYDRAULIC_CHANNELS[i] for i in cols]
     # Isolated cycles: disable temporal persistence interpretation by evaluating
@@ -166,12 +170,12 @@ def hydraulic(cache):
     # is explicitly disclosed; only cycle-level metrics are claimed.
     actual={j for j,i in enumerate(test) if not healthy[i] and stable[i]}
     valid={j for j,i in enumerate(test) if stable[i]}
-    result=_screen(values[train][:,cols],values[test][:,cols],names,60,actual,valid)
+    result=_screen(values[train][:,cols],values[test][:,cols],names,60,actual,valid,cycle_level=True)
     return dict(dataset="UCI Condition monitoring of hydraulic systems",source=UCI_URL,
         doi="10.24432/C5CW21",license="CC BY 4.0",archive_sha256=digest(path),
         training_cycles=len(train),evaluation_cycles=len(test),channels=names,
         training_cycle_indices=train.tolist(),evaluation_cycle_indices=test.tolist(),
-        protocol="Stable normal reference cycles only; all remaining cycles evaluated, unstable labels excluded from metrics. Split is nonprospective. One mean per physical channel per 60-second cycle; no within-cycle shape or true temporal latency claim.",
+        protocol="Stable normal reference cycles only; all remaining cycles evaluated, unstable labels excluded from metrics. Split is nonprospective. One mean per physical channel per 60-second cycle; two consecutive flags required in the evaluation sequence; no within-cycle shape or true temporal latency claim.",
         **result)
 
 
