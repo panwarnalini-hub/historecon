@@ -90,6 +90,8 @@ def regression_analysis(current, historical, config):
                 "timestamp": row.timestamp.isoformat(),
                 "operating_load": load,
                 "predicted_value": predicted,
+                "observed_value": float(row.value),
+                "outside_interval": outside_interval,
                 "interval_radius": interval_radius,
                 "lower": interval_lower,
                 "upper": interval_upper,
