@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in historical rate quantiles, robust-scale EWMA/CUSUM screening, optional Ruptures PELT change points and explicit paired-tag Pearson correlation comparisons with chronological reference and provenance safeguards.
+
 - Add opt-in cadence-aware quality incident consolidation, per-tag diagnostic eligibility, and explicitly interpolated flatline screening.
 - Preserve sampled onset/recovery boundaries and earlier good recorded numeric evidence without asserting continuous failure.
 - Extend PI investigation guidance to new finding types.
