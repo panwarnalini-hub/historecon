@@ -46,6 +46,7 @@ def normalize_observations(data: Any) -> List[NormalizedObservation]:
             source=None if row.get("source") is None else str(row.get("source")),
             is_recorded=bool(row.get("is_recorded", True)),
             operating_mode=None if mode is None or str(mode).strip() == "" else str(mode).strip(),
+            operating_load=_optional_float(row.get("operating_load")),
         ))
     return sorted(result, key=lambda x: (x.tag, x.timestamp))
 
