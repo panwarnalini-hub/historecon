@@ -143,11 +143,21 @@ report = DiagnosticEngine(config).analyze(
 )
 ```
 
-Both historical and current rows need a numeric `operating_load`. Historecon fits a per-tag, per-operating-mode ordinary least-squares line from eligible historical observations, then screens current residuals using robust residual spread (MAD, with IQR fallback). Bad-quality, unknown-status and interpolated observations are excluded. It requires enough historical points and load variation, and does not extrapolate beyond the historical load range. Missing operating modes are grouped only with other missing-mode observations.
+Both historical and current rows need a numeric `operating_load`. Historecon fits a per-tag, per-operating-mode ordinary least-squares line from eligible historical observations, then screens current residuals using robust residual spread (MAD, with IQR fallback). Bad-quality, unknown-status and interpolated observations are excluded. It requires enough historical points and load variation, and does not extrapolate beyond the historical load range. The report summary also exposes a `regression_model_validation` entry for each tag/mode group, even when no anomaly finding is emitted. Missing operating modes are grouped only with other missing-mode observations.
 
 Regression findings use the distinct type `LOAD_CONDITIONAL_REGRESSION_DEVIATION` and include the fitted intercept/slope, historical load range, predicted values, residuals, robust scale and thresholds. The method is a screening diagnostic, not a physical model: validate linearity, residual patterns, operating-state coverage and process context before relying on it. It does not currently model nonlinear load relationships, interactions between multiple process variables, time dependence or uncertainty in the fitted prediction.
 
 The regression diagnostic is disabled by default. Its default minimum history is 30 points. It can run alongside the existing band-based diagnostic; set `baseline_load_band_width=None` if you want to disable band comparisons independently.
+ 
+Validation uses a deterministic interleaved holdout (every fifth timestamp-ordered historical point). It reports holdout RMSE and R-squared, compares linear and quadratic candidate RMSE, and selects the quadratic model only when its holdout RMSE improves by at least `baseline_regression_nonlinear_improvement` (default 15%). The default minimum R-squared for an acceptable fit is 0.5. Residual robust scale is compared between lower- and higher-load halves; a ratio at or above `baseline_regression_variance_ratio_threshold` (default 3.0) marks possible load-dependent variance. These are transparent screening heuristics, not formal hypothesis tests or calibrated confidence intervals.
+
+Relevant settings:
+- `baseline_regression_nonlinear_improvement`: minimum relative holdout RMSE improvement required to select quadratic (default `0.15`).
+- `baseline_regression_min_r_squared`: minimum holdout R-squared used to label fit quality (default `0.5`).
+- `baseline_regression_variance_ratio_threshold`: high/low load residual robust-scale ratio that flags suspected heteroscedasticity (default `3.0`).
+
+The current quadratic candidate is intentionally modest: it detects a simple curved relationship, not arbitrary nonlinear dynamics. Holdout quality depends on historical coverage and operating conditions; timestamp-interleaved validation may still be optimistic when observations are strongly autocorrelated. Validate model diagnostics with domain knowledge before using them operationally.
+
 
 ## Pandas
 
