@@ -4,7 +4,10 @@ from .config import DiagnosticConfig, StatusProfile
 from .engine import DiagnosticEngine
 from .model_monitor import ModelMonitor
 from .alerting import AlertManager
-from .notifications import (\n    NotificationDispatcher, NotificationRetryWorker,\n    SlackWebhookAdapter, TeamsWebhookAdapter, WebhookAdapter, WebhookDeliveryError,\n)
+from .notifications import (
+    NotificationDispatcher, NotificationRetryWorker,
+    SlackWebhookAdapter, TeamsWebhookAdapter, WebhookAdapter, WebhookDeliveryError,
+)
 from .dashboard import DashboardConfig, render_dashboard
 from .models import Finding, DiagnosticReport, StatusCategory
 
@@ -14,7 +17,10 @@ __all__ = [
     "DiagnosticEngine",
     "ModelMonitor",
     "AlertManager",
-    "NotificationDispatcher",\n    "NotificationRetryWorker",\n    "SlackWebhookAdapter",\n    "TeamsWebhookAdapter",
+    "NotificationDispatcher",
+    "NotificationRetryWorker",
+    "SlackWebhookAdapter",
+    "TeamsWebhookAdapter",
     "WebhookAdapter",
     "WebhookDeliveryError",
     "DashboardConfig",
