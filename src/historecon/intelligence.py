@@ -159,6 +159,11 @@ class AvevaPIProfile:
                 "Confirm engineering units, scaling, configured limits and actual operating conditions against the source.", (), 30)
             add("RECORDED_EVENT_CHECK", "PI_OR_INTEGRATION",
                 "Compare recorded PI events with interpolated values and upstream measurements.", (), 20)
+        elif kind in ("PCA_RECONSTRUCTION_ANOMALY", "ISOLATION_FOREST_ANOMALY"):
+            add("JOINT_SENSOR_BEHAVIOUR", "OPERATIONS",
+                "Compare the group against representative operating states and inspect independent sensor measurements.", (), 50)
+            add("DATA_ALIGNMENT_AND_QUALITY", "DATA_ENGINEERING",
+                "Verify aligned timestamps, units, provenance and reference coverage before interpreting the joint anomaly.", (), 30)
         elif kind == "CONTEXTUAL_SENSOR_DEVIATION":
             add("MODEL_AND_PREDICTOR_VALIDITY", "DATA_ENGINEERING",
                 "Check predictor quality, operating context and calibration coverage before interpreting model residuals.", (), 50)

@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data)
         baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
@@ -84,6 +84,15 @@ class DiagnosticEngine:
             findings.extend(contextual_findings)
             contextual_summary = {"contextual_sensor_models": eligibility}
 
+        multivariate_summary = {}
+        if multivariate is not None:
+            from .multivariate import analyze_multivariate
+            group_findings, eligibility = analyze_multivariate(
+                observations, baseline_observations, self.config, multivariate
+            )
+            findings.extend(group_findings)
+            multivariate_summary = {"multivariate_intelligence": eligibility}
+
         for finding in findings:
             finding.finding_id = self._finding_id(finding)
         findings.sort(key=lambda f: (f.first_observed, f.diagnostic_type, f.affected_tags))
@@ -113,6 +122,7 @@ class DiagnosticEngine:
                 **health_summary,
                 **adaptive_summary,
                 **contextual_summary,
+                **multivariate_summary,
             },
         )
 

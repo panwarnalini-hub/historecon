@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional PCA reconstruction-error and Isolation Forest sensor-group screening with chronological calibration, standardized inputs, sustained anomaly grouping, and separate historical range-excursion screening.
+
 - Add learned historical low-variability screening and optional multivariate linear regression with chronological calibration, validation gating and predictor-range checks.
 
 - Add opt-in historical rate quantiles, robust-scale EWMA/CUSUM screening, optional Ruptures PELT change points and explicit paired-tag Pearson correlation comparisons with chronological reference and provenance safeguards.
