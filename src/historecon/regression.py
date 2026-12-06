@@ -157,7 +157,7 @@ def regression_analysis(current, historical, config):
         }
         windows, active = [], []
         for item in deviations:
-            if active and (item[0].timestamp - active[0][0][0].timestamp).total_seconds() > config.baseline_incident_gap_seconds:
+            if active and (item[0].timestamp - active[0][0].timestamp).total_seconds() > config.baseline_incident_gap_seconds:
                 windows.append(active)
                 active = []
             active.append(item)
