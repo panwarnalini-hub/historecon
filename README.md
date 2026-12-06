@@ -234,7 +234,7 @@ monitor.alert_events(alert_id=alert_id)
 
 The initial rule opens one `PERSISTENT_DISTRIBUTION_SHIFT` alert per tag/operating-mode model after the configured number of consecutive distinct run IDs report `DISTRIBUTION_SHIFT_SUSPECTED`. Repeated evaluations of the same run ID do not advance the streak. An alert remains open until a subsequent recorded run for that model leaves the suspected-shift state; it then transitions to `RECOVERED`. Acknowledgement changes `OPEN` to `ACKNOWLEDGED` but does not suppress recovery tracking. A new shift after recovery opens a new alert episode.
 
-The alert event log stores `OPENED`, `ACKNOWLEDGED` and `RECOVERED` events, while `alerts()` exposes the latest state. Acknowledgement returns `None` for unknown, recovered or already acknowledged alert IDs. Persistence is opt-in. This layer records alert events; it does not send email, SMS, webhooks or pager notifications. Integrate those delivery mechanisms downstream using the event log.
+The alert event log stores `OPENED`, `ACKNOWLEDGED` and `RECOVERED` events, while `alerts()` exposes the latest state. Acknowledgement returns `None` for unknown, recovered or already acknowledged alert IDs. Persistence is opt-in. This layer records alert events independently of delivery. Optional webhook adapters and a separate retry worker are documented below; detection itself never sends notifications.
 
 ### Notification adapters and retry worker
 
