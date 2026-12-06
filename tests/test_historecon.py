@@ -84,3 +84,20 @@ def test_deterministic_finding_ids():
     first = DiagnosticEngine().analyze(rows)
     second = DiagnosticEngine().analyze(rows)
     assert first.findings[0].finding_id == second.findings[0].finding_id
+
+
+def test_short_flatline_does_not_meet_minimum_duration():
+    rows = [{"tag": "A", "timestamp": ts(0) + timedelta(seconds=i), "value": 5}
+            for i in range(4)]
+    config = DiagnosticConfig(frozen_after_seconds=20, frozen_min_points=4)
+    assert not any(f.diagnostic_type == "POSSIBLE_FROZEN_SIGNAL"
+                   for f in DiagnosticEngine(config).analyze(rows).findings)
+
+
+def test_gradual_drift_does_not_accumulate_frozen_tolerance():
+    rows = [{"tag": "A", "timestamp": ts(0) + timedelta(seconds=i * 10),
+             "value": i * 0.5} for i in range(4)]
+    config = DiagnosticConfig(frozen_after_seconds=20, frozen_min_points=4,
+                              frozen_tolerance=0.6)
+    assert not any(f.diagnostic_type == "POSSIBLE_FROZEN_SIGNAL"
+                   for f in DiagnosticEngine(config).analyze(rows).findings)
