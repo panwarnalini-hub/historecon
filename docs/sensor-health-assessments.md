@@ -1,4 +1,4 @@
-# Combined sensor-health assessments (development)
+# Combined sensor-health assessments
 
 This opt-in layer combines findings already produced by enabled detectors. It does not run detectors automatically, change their findings, or establish root cause.
 
