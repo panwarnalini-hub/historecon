@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add optional AVEVA PI investigation profile with ranked, evidence-labelled troubleshooting hypotheses and caller-supplied tag context. Detection remains unchanged.
+
+
 ## 0.2.0 (planned)
 
 Initial public beta.
