@@ -8,7 +8,7 @@ Initial public beta.
 - Historical median/MAD baselines with operating-mode and load conditioning.
 - Optional regression diagnostics with chronological validation, load-local screening intervals and model-health monitoring.
 - Persistent alert lifecycle, webhook/Slack/Teams adapters, retries and HTML health reports.
-- Optional PostgreSQL persistence, environment settings, structured logging and deployment examples.
+- Optional PostgreSQL persistence with per-delivery transaction claims for competing notification workers, environment settings, structured logging and deployment examples.
 - Package metadata, build verification and trusted-publishing workflow.
 
-Limitations: single active writer/dispatcher per stream, at-least-once delivery, in-memory diagnostic processing, evolving beta APIs. Findings require domain validation and are not process safety decisions.
+Limitations: single alert writer per stream; JSONL dispatchers are single-process, at-least-once delivery, in-memory diagnostic processing, evolving beta APIs. Findings require domain validation and are not process safety decisions.
