@@ -207,6 +207,34 @@ Each snapshot records:
 
 Empirical coverage is measured on the current analysis window, not on the walk-forward calibration sample. It is descriptive and can be noisy for small windows; it is not a guarantee of future coverage. Missing interval evidence remains `None`, not zero. Monitoring does not yet implement alerting, retention policies, concurrency-safe multi-writer storage, automatic drift remediation or retraining. For concurrent or distributed deployments, provide an external persistence/coordination layer rather than sharing a local JSONL file between writers.
 
+### Model Health Dashboard
+
+Generate a dependency-free, self-contained HTML snapshot from the monitoring history:
+
+```python
+from historecon import DashboardConfig, ModelMonitor
+
+monitor = ModelMonitor("monitoring/model-history.jsonl")
+
+# After recording one or more DiagnosticReport objects:
+monitor.render_dashboard("reports/model-health.html")
+
+# Or customise screening thresholds:
+monitor.render_dashboard(
+    "reports/model-health.html",
+    config=DashboardConfig(
+        calibration_coverage_tolerance=0.05,
+        rmse_degradation_ratio=1.5,
+        distribution_shift_runs=3,
+        recent_runs=10,
+    ),
+)
+```
+
+The dashboard displays model reliability states, recent state transitions, walk-forward RMSE and R-squared trends, empirical prediction-interval coverage versus its target, interval width, and health warnings. It flags low or unavailable calibration, deteriorating RMSE relative to the first run in the displayed history window, and distribution shift that persists across a configurable number of consecutive runs. It also highlights coverage that is approaching the configured lower tolerance boundary.
+
+`render_dashboard(records, output_path=None, config=None)` is also available as a standalone function. The renderer returns the HTML string and optionally writes it to disk. It uses only the Python standard library and embeds its CSS and SVG sparklines; it does not require a web server or JavaScript runtime. The dashboard is a point-in-time report, not a live application. Warning thresholds are screening heuristics and should be tuned to the model's operating context.
+
 ## Pandas
 
 ```python
