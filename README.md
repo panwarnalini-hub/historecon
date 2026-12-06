@@ -114,6 +114,10 @@ Optional STUMPY historical waveform comparison is described in [temporal pattern
 
 Optional evidence fusion and conflict-aware investigation priorities are described in [sensor-health assessments](docs/sensor-health-assessments.md). Not included in v0.3.0.
 
+## Algorithm benchmarking (development)
+
+Run reproducible synthetic detector benchmarks using the [benchmarking guide](docs/benchmarking.md). CI publishes measured JSON and summary results; synthetic performance is not production accuracy.
+
 ## Input schema
 
 Each observation is a mapping or record with:
