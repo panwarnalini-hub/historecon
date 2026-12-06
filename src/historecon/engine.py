@@ -153,7 +153,8 @@ class DiagnosticEngine:
     def _finding_id(finding):
         key = "|".join([
             finding.diagnostic_type, ",".join(finding.affected_tags),
-            finding.first_observed.isoformat(), finding.last_observed.isoformat()
+            finding.first_observed.isoformat(), finding.last_observed.isoformat(),
+            str(finding.evidence.get("operating_mode_key", ""))
         ])
         return sha256(key.encode("utf-8")).hexdigest()[:16]
 
