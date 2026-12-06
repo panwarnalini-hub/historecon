@@ -4,7 +4,7 @@
 
 Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
 
-It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.3.0 is a public beta; API and persistence formats may evolve. Pandas support is optional.
+It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.4.0 is an early-development release; API and persistence formats may evolve. Pandas support is optional.
 
 > **Important:** Historecon identifies patterns that warrant investigation. It does not prove physical root cause, instrument failure, or process safety conditions. Validate findings with domain experts and source-system semantics.
 
@@ -90,45 +90,68 @@ enriches existing findings with ranked troubleshooting hypotheses; it does not
 connect to PI or change the detection results. See [source-aware intelligence](docs/source-intelligence.md)
 for examples and limitations.
 
-## Sensor health screening (development)
+## Sensor health screening
 
-Opt-in cadence-aware incident consolidation, data eligibility and interpolated flatline screening are described in [sensor health guidance](docs/sensor-health.md). Not included in v0.3.0.
+Opt-in cadence-aware incident consolidation, data eligibility and interpolated flatline screening are described in [sensor health guidance](docs/sensor-health.md).
 
-## Adaptive statistical intelligence (development)
+## Adaptive statistical intelligence
 
-Optional historical rate thresholds, EWMA/CUSUM, PELT and paired sensor relationship screening are described in [adaptive statistics guidance](docs/adaptive-statistics.md). Not included in v0.3.0.
+Optional historical rate thresholds, EWMA/CUSUM, PELT and paired sensor relationship screening are described in [adaptive statistics guidance](docs/adaptive-statistics.md).
 
-## Contextual sensor models (development)
+## Contextual sensor models
 
-Learned low-variability screening and optional calibrated regression are described in [contextual models](docs/contextual-models.md). Not included in v0.3.0.
+Learned low-variability screening and optional calibrated regression are described in [contextual models](docs/contextual-models.md).
 
-## Multivariate intelligence (development)
+## Multivariate intelligence
 
-Optional PCA reconstruction-error and Isolation Forest sensor-group screening are described in [multivariate diagnostics](docs/multivariate.md). Not included in v0.3.0.
+Optional static and dynamic PCA, Isolation Forest and calibrated range screening are described in [multivariate diagnostics](docs/multivariate.md).
 
-## Temporal pattern intelligence (development)
+## Temporal pattern intelligence
 
-Optional STUMPY historical waveform comparison is described in [temporal pattern diagnostics](docs/temporal-patterns.md). Not included in v0.3.0.
+Optional STUMPY historical waveform comparison is described in [temporal pattern diagnostics](docs/temporal-patterns.md).
 
-## Combined sensor-health assessments (development)
+## Combined sensor-health assessments
 
-Optional evidence fusion and conflict-aware investigation priorities are described in [sensor-health assessments](docs/sensor-health-assessments.md). Not included in v0.3.0.
+Optional evidence fusion and conflict-aware investigation priorities are described in [sensor-health assessments](docs/sensor-health-assessments.md).
 
-## Algorithm benchmarking (development)
+## Algorithm benchmarking
 
 Run reproducible synthetic detector benchmarks using the [benchmarking guide](docs/benchmarking.md). CI publishes measured JSON and summary results; synthetic performance is not production accuracy.
 
-## Algorithm calibration and reliability (development)
+## Algorithm calibration and reliability
 
 Opt-in calibration alternatives and paired multi-seed evaluation are described in [reliability guidance](docs/reliability.md).
 
-## Industrial-style scenario validation (development)
+## Industrial-style scenario validation
 
 Optional incident envelopes and synthetic operating-regime stress tests are described in [industrial validation guidance](docs/industrial-validation.md).
 
-## External dataset validation (development)
+## External dataset validation
 
 See [external validation](docs/external-validation.md) for the Tennessee Eastman and UCI hydraulic benchmark protocols.
+
+## Industrial sensor intelligence architecture
+
+```mermaid
+flowchart TD
+    A[Historian exports or Python observations] --> B[Quality and provenance normalization]
+    B --> C[Rule-based and statistical diagnostics]
+    B --> D[Optional contextual and multivariate models]
+    B --> E[Optional temporal pattern screening]
+    C --> F[Evidence-backed findings]
+    D --> F
+    E --> F
+    F --> G[Optional source-aware guidance and evidence assessments]
+    F --> H[Optional incident envelopes]
+    G --> I[Engineer investigation]
+    H --> I
+    C --> J[Separate regression model monitoring]
+    J --> K[Alert lifecycle and notification worker]
+```
+
+Install optional numerical backends together with `pip install "historecon[statistics,ml,patterns]"`. The core remains dependency-free. New diagnostics are explicitly enabled; supply good-quality observations, representative earlier references, known context and engineering-validated groups. Consolidated incidents are investigation envelopes, not persistent alert episodes.
+
+See [release validation](docs/validation-v0.4.0.md) for measured benchmark evidence and its limitations.
 
 ## Input schema
 
