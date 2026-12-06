@@ -1,0 +1,48 @@
+name: Industrial scenario validation
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  industrial:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      NUMBA_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[statistics,ml,patterns]"
+      - run: python -m historecon.industrial_benchmark --full --output industrial-results.json
+      - name: Summarize measured outcomes
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d=json.load(open("industrial-results.json"))
+          print("## Industrial-style synthetic stress cases")
+          print("| Scenario | Tags | Current rows | Seconds | Eligible findings | Envelopes |")
+          print("|---|---:|---:|---:|---:|---:|")
+          for c in d["scenarios"]:
+              print(f"| {c['scenario']} | {c['tags']} | {c['rows']} | {c['runtime_seconds']:.3f} | {c['eligible_findings']} | {c['envelopes']} |")
+          print("\n| Labelled scenario | Diagnostic | Sample F1 | Event F1 | Supported coverage preserved |")
+          print("|---|---|---:|---:|---|")
+          def fmt(x):
+              return "N/A" if x is None else f"{x:.3f}"
+          for c in d["scenarios"]:
+              for m in c["metrics"]:
+                  print(f"| {c['scenario']} | {m['kind']} | {fmt(m['sample']['f1'])} | {fmt(m['event']['f1'])} | {m['supported_coverage_preserved']} |")
+          print("\n" + "\n".join("- "+x for x in d["limitations"]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: industrial-results
+          path: industrial-results.json
+          if-no-files-found: error
