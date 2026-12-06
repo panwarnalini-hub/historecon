@@ -28,6 +28,7 @@ def regression_analysis(current, historical, config):
             validations.append({
                 "tag": key[0], "operating_mode_key": key[1],
                 "validation_status": "INSUFFICIENT_HISTORY",
+                "model_reliability_status": "INSUFFICIENT_CALIBRATION",
                 "historical_point_count": len(points),
                 "minimum_required": config.baseline_regression_min_points,
             })
@@ -39,6 +40,7 @@ def regression_analysis(current, historical, config):
             validations.append({
                 "tag": key[0], "operating_mode_key": key[1],
                 "validation_status": "INSUFFICIENT_LOAD_VARIATION",
+                "model_reliability_status": "WEAK_FIT",
                 "historical_point_count": len(points),
             })
             continue
@@ -71,6 +73,7 @@ def regression_analysis(current, historical, config):
 
         deviations = []
         interval_diagnostics = []
+        current_residuals = []
         for row in sorted(rows, key=lambda item: item.timestamp):
             load = float(row.operating_load)
             if load < load_min or load > load_max:
@@ -78,6 +81,7 @@ def regression_analysis(current, historical, config):
             predicted = _predict(model, load)
             residual = float(row.value) - predicted
             centered_residual = residual - residual_center
+            current_residuals.append(centered_residual)
             interval_radius = _conformal_radius(calibration_errors, load, config.baseline_regression_prediction_interval_coverage, config.baseline_regression_interval_min_points)
             interval_lower = predicted - interval_radius if interval_radius is not None else None
             interval_upper = predicted + interval_radius if interval_radius is not None else None
@@ -109,7 +113,43 @@ def regression_analysis(current, historical, config):
             if anomalous:
                 deviations.append((row, predicted, residual, centered_residual, score, interval_lower, interval_upper, outside_interval))
 
+
         validations[-1]["current_prediction_intervals"] = interval_diagnostics
+        calibration_residuals = [item[2] for item in calibration_errors]
+        calibration_center = median(calibration_residuals) if calibration_residuals else 0.0
+        calibration_scale, calibration_scale_method = _scale(calibration_residuals, calibration_center) if calibration_residuals else (0.0, "UNAVAILABLE")
+        current_shift = False
+        current_shift_score = None
+        if len(current_residuals) >= config.baseline_regression_shift_min_points and calibration_scale > 0:
+            current_shift_score = abs(median(current_residuals) - calibration_center) / calibration_scale
+            current_shift = current_shift_score >= config.baseline_regression_shift_z_threshold
+        if interval_radius is None:
+            reliability = "INSUFFICIENT_CALIBRATION"
+        elif current_shift:
+            reliability = "DISTRIBUTION_SHIFT_SUSPECTED"
+        elif (
+            validation.get("validation_status") in {
+                "WEAK_WALK_FORWARD_FIT", "INSUFFICIENT_TIME_HOLDOUT",
+                "INSUFFICIENT_WALK_FORWARD_PREDICTIONS",
+            }
+            or validation.get("selected_model_walk_forward_r_squared") is None
+            or validation.get("selected_model_walk_forward_r_squared") < config.baseline_regression_min_r_squared
+        ):
+            reliability = "WEAK_FIT"
+        else:
+            reliability = "TRUSTWORTHY"
+        validations[-1]["model_reliability_status"] = reliability
+        validations[-1]["distribution_shift_assessment"] = {
+            "suspected": current_shift,
+            "current_point_count": len(current_residuals),
+            "minimum_required_points": config.baseline_regression_shift_min_points,
+            "median_residual_shift_score": current_shift_score,
+            "threshold": config.baseline_regression_shift_z_threshold,
+            "calibration_residual_center": calibration_center,
+            "calibration_residual_robust_scale": calibration_scale,
+            "calibration_scale_method": calibration_scale_method,
+            "note": "Exploratory current-window residual shift screen; not a formal drift test.",
+        }
         windows, active = [], []
         for item in deviations:
             if active and (item[0].timestamp - active[0][0][0].timestamp).total_seconds() > config.baseline_incident_gap_seconds:
@@ -228,7 +268,7 @@ def _time_aware_validate(points, config):
             nonlinear = "NO_MATERIAL_QUADRATIC_IMPROVEMENT"
 
     selected_predictions = predictions[selected]
-    errors = [(load, abs(r)) for load, _, r in selected_predictions]
+    errors = [(load, abs(r), r) for load, _, r in selected_predictions]
     selected_metrics = _metrics([v for _, v, _ in selected_predictions], [r for _, _, r in selected_predictions])
     residual_groups = _split_residuals_by_load(
         [(load, actual) for load, actual, _ in linear],
@@ -277,7 +317,7 @@ def _conformal_radius(calibration_errors, load, coverage, minimum_points):
     count = min(len(ordered), max(required, int(math.ceil(math.sqrt(len(ordered))))))
     if count < required:
         count = len(ordered)
-    local_errors = sorted(error for _, error in ordered[:count])
+    local_errors = sorted(error for _, error, _ in ordered[:count])
     rank = int(math.ceil((len(local_errors) + 1) * coverage))
     if rank > len(local_errors):
         return None
