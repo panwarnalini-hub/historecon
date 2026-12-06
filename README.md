@@ -4,7 +4,7 @@
 
 Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
 
-It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.2.0 is a public beta; API and persistence formats may evolve. Pandas support is optional.
+It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.3.0 is a public beta; API and persistence formats may evolve. Pandas support is optional.
 
 > **Important:** Historecon identifies patterns that warrant investigation. It does not prove physical root cause, instrument failure, or process safety conditions. Validate findings with domain experts and source-system semantics.
 
@@ -85,7 +85,7 @@ These are synthetic examples. For a real analysis, supply representative histori
 
 ## Source-aware investigation guidance
 
-The development branch adds optional investigation profiles. The AVEVA PI profile
+Version 0.3.0 introduces optional investigation profiles. The AVEVA PI profile
 enriches existing findings with ranked troubleshooting hypotheses; it does not
 connect to PI or change the detection results. See [source-aware intelligence](docs/source-intelligence.md)
 for examples and limitations.

@@ -1,6 +1,6 @@
 # Source-aware diagnostic intelligence
 
-Available in development; not part of published 0.2.0. The optional AVEVA PI investigation profile adds ranked investigation hypotheses to existing diagnostic findings. It requires no PI SDK, credentials or network access. It does not establish root cause or perform remediation.
+Available in Historecon 0.3.0 and later. The optional AVEVA PI investigation profile adds ranked investigation hypotheses to existing diagnostic findings. It requires no PI SDK, credentials or network access. It does not establish root cause or perform remediation.
 
 ## Example (synthetic)
 

@@ -45,7 +45,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/release-smoke"
           "$RUNNER_TEMP/release-smoke/bin/python" -m pip install dist/*.whl
           "$RUNNER_TEMP/release-smoke/bin/python" -m pip check
-          (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/release-smoke/bin/python" -I -c 'from historecon import DiagnosticEngine; assert DiagnosticEngine().analyze([]).observations_analyzed == 0')
+          (cd "$RUNNER_TEMP" && "$RUNNER_TEMP/release-smoke/bin/python" -I -c 'from historecon import DiagnosticEngine, AvevaPIProfile; assert DiagnosticEngine().analyze([], investigation_profile=AvevaPIProfile()).observations_analyzed == 0')
       - uses: actions/upload-artifact@v4
         with:
           name: distributions
