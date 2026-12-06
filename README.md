@@ -110,6 +110,10 @@ Optional PCA reconstruction-error and Isolation Forest sensor-group screening ar
 
 Optional STUMPY historical waveform comparison is described in [temporal pattern diagnostics](docs/temporal-patterns.md). Not included in v0.3.0.
 
+## Combined sensor-health assessments (development)
+
+Optional evidence fusion and conflict-aware investigation priorities are described in [sensor-health assessments](docs/sensor-health-assessments.md). Not included in v0.3.0.
+
 ## Input schema
 
 Each observation is a mapping or record with:
