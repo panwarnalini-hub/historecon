@@ -539,3 +539,5 @@ generic package. See [the deployment guide](docs/deployment.md) for Docker,
 scheduled execution, configuration, and operational considerations.
 
 PostgreSQL integration tests run against a PostgreSQL 16 service in GitHub Actions.
+For aggregate metrics on diagnostic runs and incident writes, see the
+[operational observability guide](docs/operational-observability.md).
