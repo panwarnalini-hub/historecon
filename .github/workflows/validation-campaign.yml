@@ -48,8 +48,10 @@ jobs:
       - name: Resolve and audit runtime dependencies including optional extras
         run: |
           python -m venv "$RUNNER_TEMP/audit"
+          # Scan the installer too, but do not inherit an obsolete runner bootstrap version.
+          "$RUNNER_TEMP/audit/bin/python" -m pip install --upgrade 'pip>=26.2'
           "$RUNNER_TEMP/audit/bin/python" -m pip install '.[pandas,postgres,statistics,ml,patterns]'
-          "$RUNNER_TEMP/audit/bin/python" -m pip freeze > resolved-dependencies.txt
+          "$RUNNER_TEMP/audit/bin/python" -m pip freeze --all > resolved-dependencies.txt
           pip-audit --path "$("$RUNNER_TEMP/audit/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" --format json --output dependency-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
