@@ -1,15 +1,10 @@
 # Historecon
 
-> **1.0.0rc1 is a release candidate for validation, not a stable production release.**
-> Interpolated flatlines alone cannot confirm sensor freeze. See the
-> [release evidence gates](docs/1.0-release-evidence.md).
-
-
 **Explainable diagnostics for industrial time-series data.**
 
 Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
 
-It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 0.4.0 is an early-development release; API and persistence formats may evolve. Pandas support is optional.
+It is historian- and platform-neutral. The core package has no mandatory third-party dependencies and accepts Python dictionaries/records. Version 1.0.0 establishes the documented [API compatibility contract](docs/api-compatibility.md). Pandas support is optional.
 
 > **Important:** Historecon identifies patterns that warrant investigation. It does not prove physical root cause, instrument failure, or process safety conditions. Validate findings with domain experts and source-system semantics.
 
@@ -548,4 +543,4 @@ For aggregate metrics on diagnostic runs and incident writes, see the
 [operational observability guide](docs/operational-observability.md).
 
 See the [1.0 API compatibility contract](docs/api-compatibility.md) for the
-planned supported imports, outputs and storage boundaries.
+supported imports, outputs and storage boundaries.
