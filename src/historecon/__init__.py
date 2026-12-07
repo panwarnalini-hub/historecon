@@ -20,6 +20,7 @@ from .multivariate import MultivariateConfig
 from .patterns import PatternConfig
 from .assessment import AssessmentConfig
 from .consolidation import ConsolidationConfig
+from .reconciliation import reconcile_incidents
 from .models import Finding, DiagnosticReport, StatusCategory
 
 __all__ = [
@@ -52,6 +53,7 @@ __all__ = [
     "PatternConfig",
     "AssessmentConfig",
     "ConsolidationConfig",
+    "reconcile_incidents",
     "Finding",
     "DiagnosticReport",
     "StatusCategory",
