@@ -1,0 +1,5 @@
+# Snapshot freshness and overlapping quality runs
+
+Pass an explicit UTC as-of timestamp and a mapping of expected observation cadences in seconds to DiagnosticEngine.analyze. Terminal staleness is emitted when the latest supplied observation is older than twice the expected cadence. An absent tag receives NO_OBSERVATIONS eligibility, not an invented incident. This measures supplied snapshot freshness, not instrument freshness: interpolated or bad-quality observations can still arrive regularly. Only use complete, governed snapshots with verified cadence. Future observations are rejected. No wall-clock time is inferred.
+
+Enable SensorHealthConfig(correlate_overlapping_runs=True, minimum_overlap_seconds=60) to replace identical-sequence grouping with overlap screening of persistent observed bad-sample spans. Sweep-line membership changes split intervals, preventing transitive grouping of unrelated tags. Overlap does not establish continuous failure or shared root cause. Default behavior is unchanged. Incident identity/reconciliation remains a separate enhancement.
