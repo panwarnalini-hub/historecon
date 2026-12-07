@@ -64,7 +64,7 @@ def _recorded(row, index, required):
     if "is_recorded" not in row:
         if required:
             raise ValueError(f"Observation at index {index} requires explicit is_recorded")
-        return False
+        return True  # Legacy compatibility; strict mode requires explicit provenance.
     value = row["is_recorded"]
     if type(value) is not bool:
         raise ValueError(f"Observation at index {index}: is_recorded must be a boolean")

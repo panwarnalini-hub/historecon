@@ -60,12 +60,12 @@ def test_reject_ambiguous_provenance(value):
         normalize_observations(data)
 
 
-def test_missing_provenance_is_not_recorded_and_strict_mode_rejects():
+def test_missing_provenance_preserves_legacy_default_and_strict_mode_rejects():
     data = rows()
     for row in data:
         del row["is_recorded"]
-    assert not any(row.is_recorded for row in normalize_observations(data))
-    assert "POSSIBLE_FROZEN_SIGNAL" not in kinds(data)
+    assert all(row.is_recorded for row in normalize_observations(data))
+    assert "POSSIBLE_FROZEN_SIGNAL" in kinds(data)
     with pytest.raises(ValueError, match="requires explicit"):
         kinds(data, require_explicit_provenance=True)
 
