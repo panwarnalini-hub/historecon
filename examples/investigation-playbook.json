@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "name": "generic-industrial",
+  "version": "1",
+  "rules": [
+    {
+      "rule_id": "verify-flatline",
+      "diagnostic_types": [
+        "POSSIBLE_FROZEN_SIGNAL",
+        "INTERPOLATED_FLATLINE"
+      ],
+      "hypothesis": "Stable process or acquisition issue",
+      "owner": "INSTRUMENTATION",
+      "steps": [
+        "Verify operating mode and setpoint.",
+        "Compare recorded source values and independent measurements.",
+        "Review historian compression and interface health."
+      ],
+      "priority": 10,
+      "escalation_owner": "MAINTENANCE",
+      "escalation_criteria": [
+        "Independent verification establishes an abnormal instrument signal."
+      ]
+    },
+    {
+      "rule_id": "verify-pressure-signal",
+      "diagnostic_types": [
+        "POSSIBLE_FROZEN_SIGNAL"
+      ],
+      "hypothesis": "Pressure measurement requires verification",
+      "owner": "INSTRUMENTATION",
+      "steps": [
+        "Compare with independent pressure measurement.",
+        "Verify process conditions and transmitter diagnostics."
+      ],
+      "priority": 20,
+      "equipment_types": [
+        "pump"
+      ],
+      "sensor_types": [
+        "pressure"
+      ],
+      "evidence_equals": [
+        [
+          "recorded_values_only",
+          true
+        ]
+      ]
+    },
+    {
+      "rule_id": "verify-freshness",
+      "diagnostic_types": [
+        "TERMINAL_STALENESS",
+        "STALE_DATA_GAP",
+        "OVERLAPPING_PERSISTENT_QUALITY_FAILURE"
+      ],
+      "hypothesis": "Snapshot or acquisition coverage issue",
+      "owner": "DATA_ENGINEERING",
+      "steps": [
+        "Verify extraction completeness and expected cadence.",
+        "Compare recorded events with independent source history.",
+        "Check shared dependencies before assigning cause."
+      ],
+      "priority": 10
+    }
+  ]
+}
