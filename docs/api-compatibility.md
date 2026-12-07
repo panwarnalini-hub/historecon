@@ -1,8 +1,8 @@
 # Historecon 1.0 API compatibility contract
 
-This is the compatibility policy for the planned 1.0 release. The current 0.x
-release and a future release candidate do not, by themselves, establish this
-guarantee. No new runtime dependency is required for these imports.
+This is the compatibility policy for Historecon 1.0. It applies to the documented
+Python API and output contracts, not to diagnostic accuracy or production
+suitability. Earlier 0.x and release-candidate builds do not carry this guarantee. No new runtime dependency is required for these imports.
 
 ## Supported Python entry points
 

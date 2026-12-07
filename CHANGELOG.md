@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.0.0
+
+- Establish the documented public Python API and compatibility policy.
+- Ship provenance-aware diagnostics, configurable investigation playbooks, and an independent incident evaluation API.
+- Include bounded batch execution with checkpoint recovery, engineer-reviewed incident lifecycle and persistence, and aggregate operational metrics.
+- Include opt-in historical reference drift and corroborated alert triage while preserving original findings.
+- Document the difference between API stability and diagnostic validation. Findings warrant review; they do not establish physical root cause.
+
 ## 1.0.0rc1
 
 Pre-release for controlled evaluation, not a stable release. A flat interpolated
