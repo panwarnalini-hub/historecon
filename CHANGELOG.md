@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.0.0rc1
+
+Pre-release for controlled evaluation, not a stable release. A flat interpolated
+series alone cannot confirm a frozen sensor. Independent diagnostic validation
+and site-specific acceptance remain open. Keep all site data and detailed
+results in the authorized environment.
+
+- Add opt-in reference drift review and corroborated multivariate triage.
+
 - Add operating-context evidence and explicit quality safeguards for optional detectors.
 - Add timestamp-based incident evaluation and configurable investigation playbooks.
 - Optimize status correlation and add a reproducible scale-profiling CLI.

@@ -1,5 +1,10 @@
 # Historecon
 
+> **1.0.0rc1 is a release candidate for validation, not a stable production release.**
+> Interpolated flatlines alone cannot confirm sensor freeze. See the
+> [release evidence gates](docs/1.0-release-evidence.md).
+
+
 **Explainable diagnostics for industrial time-series data.**
 
 Historecon analyses historian-style observations and produces evidence-backed findings for data-quality events, stale/frozen/noisy signals, engineering-limit violations, unusual rates of change, time-correlated failures and deviations from an independent historical reference.
