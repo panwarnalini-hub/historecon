@@ -125,3 +125,28 @@ def test_config_validation(kwargs):
 
 def test_default_api_unchanged():
     assert "multivariate_intelligence" not in DiagnosticEngine().analyze([]).summary
+
+
+def test_reference_shift_is_reported_without_changing_detector_findings():
+    historical = samples()
+    for row in historical[-100:]:
+        if row["tag"] == "A":
+            row["value"] += 30
+    current = samples(n=30, start=240)
+    old = run(current, historical, methods=("pca",))
+    new = run(current, historical, methods=("pca",), reference_shift_scale_limit=1.0)
+    assert [f.to_dict() for f in old.findings] == [f.to_dict() for f in new.findings]
+    summary = new.summary["multivariate_intelligence"]["groups"][0]["reference_shift"]
+    assert summary["status"] == "REVIEW_REFERENCE_DRIFT"
+    assert summary["shifted_tags"] == ["A"]
+    assert summary["median_change_in_training_sd"]["A"] > 1.0
+    changed_current = samples(n=30, start=240, unusual=True)
+    result = run(changed_current, historical, methods=("pca",), reference_shift_scale_limit=1.0)
+    assert result.summary["multivariate_intelligence"]["groups"][0]["reference_shift"] == summary
+    assert "reference_shift" not in old.summary["multivariate_intelligence"]["groups"][0]
+
+
+@pytest.mark.parametrize("value", [-1, 0, float("inf"), True, "1"])
+def test_reference_shift_limit_must_be_positive_and_finite(value):
+    with pytest.raises(ValueError, match="Reference shift limit"):
+        MultivariateConfig(reference_shift_scale_limit=value)
