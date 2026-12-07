@@ -80,6 +80,9 @@ class DiagnosticConfig:
     baseline_regression_shift_z_threshold: float = 3.5
     range_violation_severity: str = "high"
 
+    require_explicit_provenance: bool = False
+    require_good_status: bool = False
+
     def __post_init__(self):
         for name in (
             "good_statuses", "bad_statuses", "questionable_statuses",

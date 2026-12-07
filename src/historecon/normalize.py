@@ -18,7 +18,7 @@ def _timestamp(value: Any) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def normalize_observations(data: Any) -> List[NormalizedObservation]:
+def normalize_observations(data: Any, *, require_explicit_provenance: bool = False) -> List[NormalizedObservation]:
     if hasattr(data, "to_dict") and data.__class__.__module__.startswith("pandas"):
         records = data.to_dict(orient="records")
     else:
@@ -44,7 +44,7 @@ def normalize_observations(data: Any) -> List[NormalizedObservation]:
             engineering_min=_optional_float(row.get("engineering_min")),
             engineering_max=_optional_float(row.get("engineering_max")),
             source=None if row.get("source") is None else str(row.get("source")),
-            is_recorded=bool(row.get("is_recorded", True)),
+            is_recorded=_recorded(row, index, require_explicit_provenance),
             operating_mode=None if mode is None or str(mode).strip() == "" else str(mode).strip(),
             operating_load=_optional_float(row.get("operating_load")),
         ))
@@ -58,3 +58,14 @@ def _optional_float(value):
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _recorded(row, index, required):
+    if "is_recorded" not in row:
+        if required:
+            raise ValueError(f"Observation at index {index} requires explicit is_recorded")
+        return False
+    value = row["is_recorded"]
+    if type(value) is not bool:
+        raise ValueError(f"Observation at index {index}: is_recorded must be a boolean")
+    return value

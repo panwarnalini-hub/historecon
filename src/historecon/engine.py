@@ -21,8 +21,8 @@ class DiagnosticEngine:
 
     def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
-        observations = normalize_observations(data)
-        baseline_observations = normalize_observations(baseline_data) if baseline_data is not None else []
+        observations = normalize_observations(data, require_explicit_provenance=self.config.require_explicit_provenance)
+        baseline_observations = normalize_observations(baseline_data, require_explicit_provenance=self.config.require_explicit_provenance) if baseline_data is not None else []
         by_tag = defaultdict(list)
         for obs in observations:
             by_tag[obs.tag].append(obs)
@@ -156,7 +156,6 @@ class DiagnosticEngine:
     def _tag_diagnostics(self, tag, rows):
         findings = []
         ordered_rows = sorted(rows, key=lambda row: row.timestamp)
-        numeric = [row for row in ordered_rows if _is_number(row.value)]
         intervals = [row.sampling_interval_seconds for row in ordered_rows if row.sampling_interval_seconds]
         stale_after = min(intervals) * 2 if intervals else self.config.stale_after_seconds
         if stale_after and len(ordered_rows) >= 2:
@@ -170,7 +169,34 @@ class DiagnosticEngine:
                         "Investigate expected update cadence, source availability and acquisition/interface health."
                     ))
 
-        recorded = [row for row in numeric if row.is_recorded]
+        for numeric in self._numeric_segments(ordered_rows):
+            findings.extend(self._numeric_diagnostics(tag, numeric))
+        return findings
+
+    def _numeric_segments(self, rows):
+        """Invalid quality, duplicate timestamps and provenance changes are boundaries."""
+        counts = defaultdict(int)
+        for row in rows:
+            counts[row.timestamp] += 1
+        segment = []
+        allowed = {StatusCategory.GOOD}
+        if not self.config.require_good_status:
+            allowed.add(StatusCategory.NOT_PROVIDED)
+        for row in rows:
+            valid = (counts[row.timestamp] == 1 and _is_number(row.value)
+                     and classify_status(row.status, self.config) in allowed)
+            if not valid or (segment and row.is_recorded != segment[-1].is_recorded):
+                if segment:
+                    yield segment
+                    segment = []
+            if valid:
+                segment.append(row)
+        if segment:
+            yield segment
+
+    def _numeric_diagnostics(self, tag, numeric):
+        findings = []
+        recorded = numeric if numeric[0].is_recorded else []
         threshold = self.config.frozen_after_seconds
         if threshold and len(recorded) >= self.config.frozen_min_points:
             run = [recorded[0]]
