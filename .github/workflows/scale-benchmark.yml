@@ -1,0 +1,44 @@
+name: Scale benchmark
+on:
+  pull_request:
+    paths:
+      - 'src/historecon/**'
+      - 'tests/test_scale_benchmark.py'
+      - '.github/workflows/scale-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      observations:
+        description: 'Healthy scenario observation count'
+        required: true
+        default: '1000000'
+        type: choice
+        options:
+          - '100000'
+          - '1000000'
+          - '10000000'
+permissions:
+  contents: read
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -e .
+      - name: Core scaling smoke profiles
+        run: |
+          python -m historecon.scale_benchmark --observations 10000 --tags 10 --output scale-results/healthy-10k.json
+          python -m historecon.scale_benchmark --observations 100000 --tags 100 --output scale-results/healthy-100k.json
+          python -m historecon.scale_benchmark --observations 10000 --tags 10 --scenario quality_burst --trace-memory --output scale-results/quality-10k.json
+      - name: Requested large profile
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          OBSERVATIONS: ${{ inputs.observations }}
+        run: python -m historecon.scale_benchmark --observations "$OBSERVATIONS" --tags 100 --output scale-results/large.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scale-results
+          path: scale-results/
