@@ -48,7 +48,8 @@ def normalize_observations(data: Any, *, require_explicit_provenance: bool = Fal
             operating_mode=None if mode is None or str(mode).strip() == "" else str(mode).strip(),
             operating_load=_optional_float(row.get("operating_load")),
         ))
-    return sorted(result, key=lambda x: (x.tag, x.timestamp))
+    result.sort(key=lambda x: (x.tag, x.timestamp))
+    return result
 
 
 def _optional_float(value):

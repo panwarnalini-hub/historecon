@@ -1,6 +1,6 @@
 """Bounded status-event incident reconstruction."""
 
-from collections import defaultdict
+from collections import defaultdict, Counter
 
 from .models import Finding, StatusCategory
 
@@ -74,41 +74,47 @@ def correlate_status_incidents(events, window_seconds):
     if len(events) < 2:
         return []
     ordered = sorted(events, key=lambda item: item[0].timestamp)
-    findings = []
-    start = 0
-    while start < len(ordered):
-        anchor = ordered[start][0].timestamp
-        end = start + 1
-        while end < len(ordered) and (ordered[end][0].timestamp - anchor).total_seconds() <= window_seconds:
+    # Maintain the same anchored windows and last-write dedup semantics.
+    # Each input enters and leaves the window once; evidence materialization
+    # remains proportional to the distinct values emitted in each finding.
+    unique = {}
+    tags, sources, statuses, categories = Counter(), Counter(), Counter(), Counter()
+    end = 0
+
+    def change(item, delta):
+        obs, category = item
+        for counter, value in ((tags, obs.tag), (sources, obs.source),
+                               (statuses, obs.status), (categories, category.value)):
+            if counter is tags or counter is categories or value:
+                counter[value] += delta
+                if not counter[value]:
+                    del counter[value]
+
+    for start, (observation, _) in enumerate(ordered):
+        anchor = observation.timestamp
+        while end < len(ordered) and (end == start or
+                (ordered[end][0].timestamp-anchor).total_seconds() <= window_seconds):
+            change(ordered[end], 1)
             end += 1
-        cluster = ordered[start:end]
-        tags = tuple(sorted({obs.tag for obs, _ in cluster}))
         if len(tags) >= 2:
-            sources = sorted({obs.source for obs, _ in cluster if obs.source})
-            statuses = sorted({obs.status for obs, _ in cluster if obs.status})
-            categories = sorted({category.value for _, category in cluster})
-            findings.append(Finding(
-                "SIMULTANEOUS_STATUS_FAILURE", "medium", tags,
-                min(obs.timestamp for obs, _ in cluster),
-                max(obs.timestamp for obs, _ in cluster),
+            affected = tuple(sorted(tags))
+            source_values = sorted(sources)
+            finding = Finding(
+                "SIMULTANEOUS_STATUS_FAILURE", "medium", affected,
+                anchor, ordered[end-1][0].timestamp,
                 {
-                    "affected_tag_count": len(tags),
-                    "event_count": len(cluster),
-                    "raw_statuses": statuses,
-                    "status_categories": categories,
-                    "shared_sources": sources,
+                    "affected_tag_count": len(affected),
+                    "event_count": end-start,
+                    "raw_statuses": sorted(statuses),
+                    "status_categories": sorted(categories),
+                    "shared_sources": source_values,
                     "correlation_window_seconds": window_seconds,
                     "interpretation": "Temporal correlation only; common cause is not established.",
                 },
-                "moderate" if sources else "low",
+                "moderate" if source_values else "low",
                 "PI_OR_INTEGRATION",
                 "Check shared source/interface dependencies and compare event timing before assigning root cause.",
-            ))
-        # Advance by one event so overlapping anchored windows are retained.
-        start += 1
-    # Remove duplicate tag/time windows while preserving deterministic order.
-    unique = {}
-    for finding in findings:
-        key = (finding.affected_tags, finding.first_observed, finding.last_observed)
-        unique[key] = finding
+            )
+            unique[(affected, finding.first_observed, finding.last_observed)] = finding
+        change(ordered[start], -1)
     return list(unique.values())
