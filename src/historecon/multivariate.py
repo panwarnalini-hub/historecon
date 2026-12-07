@@ -1,6 +1,7 @@
 """Opt-in joint sensor behaviour screening with chronological calibration."""
 from dataclasses import dataclass
 from math import isfinite
+from typing import Optional
 
 from .adaptive import AdaptiveConfig, _segments
 from .contextual import _matrix, _find
@@ -25,6 +26,7 @@ class MultivariateConfig:
     range_mode: str = "observed"
     range_quantile: float = 0.99
     dynamic_lags: int = 0
+    reference_shift_scale_limit: Optional[float] = None
 
     def __post_init__(self):
         if not isinstance(self.sampling, AdaptiveConfig):
@@ -56,6 +58,10 @@ class MultivariateConfig:
             raise ValueError("Unsupported forest feature representation")
         if "dynamic_pca" in self.methods and not self.dynamic_lags:
             raise ValueError("Dynamic PCA requires at least one lag")
+        limit = self.reference_shift_scale_limit
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (float, int))
+                                  or not isfinite(limit) or limit <= 0):
+            raise ValueError("Reference shift limit must be positive and finite")
         if not isinstance(self.groups, tuple):
             raise TypeError("groups must be a tuple")
         seen = set()
@@ -135,6 +141,22 @@ def analyze_multivariate(current, historical, config, settings):
                 entry["status"] = "NONFINITE_STANDARDIZED_VALUES"
                 continue
             entry["status"] = "SCREENED"
+            if settings.reference_shift_scale_limit is not None:
+                # Use historic fit/calibration only, never current or held-out labels.
+                displacement = np.median(cal, axis=0) - np.median(x, axis=0)
+                limit = settings.reference_shift_scale_limit
+                if np.isfinite(displacement).all():
+                    by_tag = dict(zip(tags, map(float, displacement)))
+                    shifted = [tag for tag in tags if abs(by_tag[tag]) > limit]
+                    entry["reference_shift"] = {
+                        "status": "REVIEW_REFERENCE_DRIFT" if shifted else "NO_SHIFT_OVER_LIMIT",
+                        "median_change_in_training_sd": by_tag,
+                        "shifted_tags": shifted,
+                        "limit": limit,
+                    }
+                else:
+                    entry["reference_shift"] = {"status": "INSUFFICIENT_FINITE_SHIFT_EVIDENCE"}
+
             # Tree scores saturate outside observed split ranges. Report marginal
             # reference-range excursions separately; do not mislabel them as
             # Isolation Forest scores or change the calibrated threshold.
