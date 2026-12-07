@@ -19,10 +19,15 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None, as_of=None, expected_cadence=None, operating_context=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None, as_of=None, expected_cadence=None, operating_context=None, model_quality=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
-        observations = normalize_observations(data, require_explicit_provenance=self.config.require_explicit_provenance)
-        baseline_observations = normalize_observations(baseline_data, require_explicit_provenance=self.config.require_explicit_provenance) if baseline_data is not None else []
+        if model_quality is not None:
+            from .model_quality import ModelQualityPolicy, assess_model_inputs
+            if not isinstance(model_quality, ModelQualityPolicy):
+                raise TypeError("model_quality must be ModelQualityPolicy")
+        strict_provenance = self.config.require_explicit_provenance or model_quality is not None
+        observations = normalize_observations(data, require_explicit_provenance=strict_provenance)
+        baseline_observations = normalize_observations(baseline_data, require_explicit_provenance=strict_provenance) if baseline_data is not None else []
         by_tag = defaultdict(list)
         for obs in observations:
             by_tag[obs.tag].append(obs)
@@ -58,7 +63,12 @@ class DiagnosticEngine:
             findings.extend(self._tag_diagnostics(tag, series))
         if sensor_health is None:
             findings.extend(correlate_status_incidents(bad_events, self.config.correlation_window_seconds))
-        if baseline_data is not None:
+        model_quality_summary = {}
+        model_inputs_eligible = True
+        if model_quality is not None:
+            model_quality_summary = assess_model_inputs(observations, baseline_observations, self.config, model_quality)
+            model_inputs_eligible = model_quality_summary["eligible"]
+        if baseline_data is not None and model_inputs_eligible:
             findings.extend(historical_baseline_findings(
                 observations, baseline_observations, self.config
             ))
@@ -72,7 +82,7 @@ class DiagnosticEngine:
                 regression_validations = []
 
         adaptive_summary = {}
-        if adaptive is not None:
+        if adaptive is not None and model_inputs_eligible:
             from .adaptive import analyze_adaptive
             adaptive_findings, eligibility = analyze_adaptive(
                 observations, baseline_observations, self.config, adaptive
@@ -81,7 +91,7 @@ class DiagnosticEngine:
             adaptive_summary = {"adaptive_statistics": eligibility}
 
         contextual_summary = {}
-        if contextual is not None:
+        if contextual is not None and model_inputs_eligible:
             from .contextual import analyze_contextual
             contextual_findings, eligibility = analyze_contextual(
                 observations, baseline_observations, self.config, contextual
@@ -90,7 +100,7 @@ class DiagnosticEngine:
             contextual_summary = {"contextual_sensor_models": eligibility}
 
         multivariate_summary = {}
-        if multivariate is not None:
+        if multivariate is not None and model_inputs_eligible:
             from .multivariate import analyze_multivariate
             group_findings, eligibility = analyze_multivariate(
                 observations, baseline_observations, self.config, multivariate
@@ -99,7 +109,7 @@ class DiagnosticEngine:
             multivariate_summary = {"multivariate_intelligence": eligibility}
 
         pattern_summary = {}
-        if patterns is not None:
+        if patterns is not None and model_inputs_eligible:
             from .patterns import analyze_patterns
             pattern_findings, eligibility = analyze_patterns(
                 observations, baseline_observations, self.config, patterns
@@ -152,6 +162,7 @@ class DiagnosticEngine:
                 "baseline_observations": len(baseline_observations),
                 "baseline_tags": len({row.tag for row in baseline_observations}),
                 "regression_model_validation": regression_validations,
+                **({"model_quality": model_quality_summary} if model_quality is not None else {}),
                 **intelligence_summary,
                 **health_summary,
                 **freshness_summary,
