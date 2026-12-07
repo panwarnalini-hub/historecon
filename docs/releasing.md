@@ -1,6 +1,6 @@
 # Releasing Historecon
 
-For the planned 1.0 line, close the applicable [release evidence gates](1.0-release-evidence.md) before tagging stable 1.0. Passing CI alone is not independent validation.
+For the planned 1.0 line, close the applicable [release evidence gates](1.0-release-evidence.md) before tagging stable 1.0. Passing CI alone is not independent validation. Site integration acceptance follows public publication and remains necessary before any site-specific production claim.
 
 1. Merge reviewed changes only after CI (unit/integration tests and wheel/sdist checks) succeeds.
 2. Confirm the project name is available or owned by the maintainer on PyPI. Register a pending Trusted Publisher for a new project, or an existing Trusted Publisher for a project you own:
