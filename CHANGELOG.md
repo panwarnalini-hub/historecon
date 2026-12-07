@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add operating-context evidence and explicit quality safeguards for optional detectors.
+- Add timestamp-based incident evaluation and configurable investigation playbooks.
+- Optimize status correlation and add a reproducible scale-profiling CLI.
+- Add bounded sequential batch diagnostics, checkpoints, resume, and partial-run reporting.
+- Add engineer-reviewed diagnostic incident decisions with transactional local SQLite storage.
+- Add optional aggregate batch and incident telemetry and document the proposed 1.0 API.
+- Document the evidence gates for a future stable 1.0 release; no readiness or site approval is implied.
+
 ## 0.4.0
 
 - Add external dataset validation for all 21 Tennessee Eastman process faults and the UCI hydraulic condition dataset, with explicit insufficient-reference reporting.
