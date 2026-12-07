@@ -11,6 +11,7 @@ import tempfile
 
 from .engine import DiagnosticEngine
 from .normalize import _timestamp
+from .observability import _record_operation
 
 
 def _digest(value):
@@ -132,13 +133,35 @@ class JsonDirectoryCheckpoint:
 
 
 def run_batch(partitions, loader, checkpoint, *, run_id, policy_version,
-              engine_factory=DiagnosticEngine, options_factory=None, limits=None):
+              engine_factory=DiagnosticEngine, options_factory=None, limits=None, metrics=None):
     """Execute sequentially; retain results in checkpoints, not a fleet-wide report.
 
     Each partition must be a complete independent dependency group. The loader
     attests immutable snapshot IDs and extraction completeness. A completed run
     is not proof of detector eligibility, physical health or source completeness.
+    Pass an optional WorkerMetrics collector for aggregate execution telemetry.
     """
+    started = perf_counter()
+    try:
+        result = _execute_batch(
+            partitions, loader, checkpoint, run_id=run_id, policy_version=policy_version,
+            engine_factory=engine_factory, options_factory=options_factory, limits=limits,
+        )
+    except Exception:
+        _record_operation(metrics, "batch.run", "error", perf_counter() - started)
+        raise
+    if metrics is not None:
+        counts = {"batch.partition.succeeded": 0, "batch.partition.resumed": 0,
+                  "batch.partition.failed": 0}
+        for partition in result["partitions"]:
+            counts["batch.partition." + partition["state"].lower()] += 1
+        _record_operation(metrics, "batch.run", result["status"].lower(),
+                          perf_counter() - started, counts)
+    return result
+
+
+def _execute_batch(partitions, loader, checkpoint, *, run_id, policy_version,
+                   engine_factory, options_factory, limits):
     _name(run_id)
     _name(policy_version)
     limits=limits if limits is not None else BatchLimits()

@@ -8,9 +8,11 @@ from datetime import datetime
 from hashlib import sha256
 import json
 import sqlite3
+from time import perf_counter
 from contextlib import closing
 
 from .normalize import _timestamp
+from .observability import _record_operation
 from .reconciliation import reconcile_incidents
 
 
@@ -213,29 +215,52 @@ class SQLiteIncidentStore:
 
 class IncidentService:
     """Transactional orchestration over a load/save compare-and-swap store."""
-    def __init__(self,store,namespace,policy_version):
+    def __init__(self,store,namespace,policy_version,*,metrics=None):
         self.store=store
         self.namespace=_name(namespace)
         self.policy_version=_name(policy_version)
         self.scope=sha256(_json([namespace,policy_version]).encode()).hexdigest()
+        self.metrics=metrics
 
     def snapshot(self):
         return self.store.load(self.scope)
 
+    def _mutate(self, operation, transform):
+        start = perf_counter()
+        outcome = "error"
+        try:
+            revision, state = self.snapshot()
+            updated, should_persist = transform(state)
+            if not should_persist:
+                outcome = "incomplete"
+                return revision, updated
+            if updated == state:
+                outcome = "unchanged"
+                return revision, state
+            new_revision = self.store.save(self.scope, revision, updated)
+            outcome = "committed"
+            return new_revision, updated
+        except ConcurrentUpdate:
+            outcome = "conflict"
+            raise
+        finally:
+            _record_operation(self.metrics, operation, outcome, perf_counter() - start)
+
     def ingest(self,findings,*,run_id,complete=False,max_comparisons=1000000):
-        revision,state=self.snapshot()
-        updated=reconcile_lifecycle(findings,state,run_id=run_id,namespace=self.namespace,
-                                    policy_version=self.policy_version,complete=complete,
-                                    max_comparisons=max_comparisons)
-        if not complete or updated==state:
-            return revision,updated
-        return self.store.save(self.scope,revision,updated),updated
+        def reconcile(state):
+            updated = reconcile_lifecycle(
+                findings, state, run_id=run_id, namespace=self.namespace,
+                policy_version=self.policy_version, complete=complete,
+                max_comparisons=max_comparisons,
+            )
+            return updated, complete
+
+        return self._mutate("incident.ingest", reconcile)
 
     def decide(self,decision):
-        revision,state=self.snapshot()
-        if state is None:
-            raise ValueError("No persisted incident state")
-        updated=apply_decision(state,decision)
-        if updated==state:
-            return revision,state
-        return self.store.save(self.scope,revision,updated),updated
+        def decide(state):
+            if state is None:
+                raise ValueError("No persisted incident state")
+            return apply_decision(state, decision), True
+
+        return self._mutate("incident.decide", decide)

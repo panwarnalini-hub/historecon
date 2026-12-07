@@ -71,3 +71,20 @@ class WorkerMetrics:
             json.dump(self.snapshot(), stream, sort_keys=True, indent=2)
             stream.write("\n")
         os.replace(temporary, path)
+
+
+
+def _record_operation(metrics, operation, outcome, duration, counts=None):
+    """Record bounded, caller-independent measurements without changing business results."""
+    if metrics is None:
+        return
+    try:
+        metrics.increment(f"{operation}.{outcome}")
+        metrics.observe(operation, duration)
+        for key, value in (counts or {}).items():
+            if value:
+                metrics.increment(key, value)
+    except Exception:
+        # Exporter instrumentation must not mask a diagnostic or a committed write.
+        # Do not log an arbitrary exporter exception: it can contain credentials.
+        pass

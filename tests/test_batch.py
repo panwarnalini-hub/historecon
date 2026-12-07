@@ -85,3 +85,38 @@ def test_half_open_boundary_and_provenance(tmp_path):
     def unknown(p):
         return PartitionInput([dict(tag="A",timestamp=START)],True,p.snapshot_id)
     assert run([p],unknown,store)["partitions"][0]["error_code"]=="EXPLICIT_PROVENANCE_REQUIRED"
+
+
+def test_batch_metrics_count_resume_and_failure_without_labels(tmp_path):
+    from historecon.observability import WorkerMetrics
+
+    metrics = WorkerMetrics()
+    store = JsonDirectoryCheckpoint(tmp_path)
+    first, second = part("private-a", "private-tag-a"), part("private-b", "private-tag-b")
+
+    def fail_one(p):
+        if p == second:
+            raise RuntimeError("private error")
+        return load(p)
+
+    assert not run([first, second], fail_one, store, metrics=metrics)["execution_complete"]
+    assert run([first, second], load, store, metrics=metrics)["execution_complete"]
+    with pytest.raises(ValueError, match="manifest"):
+        run([first], load, store, metrics=metrics)
+    snapshot = metrics.snapshot()
+    assert snapshot["counters"] == {
+        "batch.run.incomplete": 1, "batch.run.complete": 1, "batch.run.error": 1,
+        "batch.partition.succeeded": 2, "batch.partition.failed": 1,
+        "batch.partition.resumed": 1,
+    }
+    assert snapshot["durations"]["batch.run"]["count"] == 3
+    assert "private" not in str(snapshot)
+
+
+def test_failed_instrumentation_cannot_change_batch_result(tmp_path):
+    class UnavailableCollector:
+        def increment(self, name, amount=1):
+            raise RuntimeError("exporter unavailable")
+
+    store = JsonDirectoryCheckpoint(tmp_path)
+    assert run([part("a", "A")], load, store, metrics=UnavailableCollector())["execution_complete"]

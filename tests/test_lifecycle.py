@@ -78,3 +78,34 @@ def test_backdated_decision(tmp_path):
     s.decide(decision("d1",i,"ACKNOWLEDGED",at=30))
     with pytest.raises(ValueError,match="Backdated"):
         s.decide(decision("d2",i,"UNDER_REVIEW",at=25))
+
+
+def test_incident_telemetry_separates_mutation_outcomes(tmp_path, monkeypatch):
+    from historecon.observability import WorkerMetrics
+
+    collector = WorkerMetrics()
+    store = SQLiteIncidentStore(tmp_path / "metrics.db")
+    s = IncidentService(store, "private-namespace", "v1", metrics=collector)
+    s.ingest([], run_id="private-run", complete=False)
+    _, state = s.ingest([finding()], run_id="private-run", complete=True)
+    incident_id = state["incidents"][0]["incident_id"]
+    d = decision("private-decision", incident_id, "ACKNOWLEDGED")
+    s.decide(d)
+    s.decide(d)
+    with pytest.raises(ValueError):
+        s.decide(decision("bad", incident_id, "ACKNOWLEDGED"))
+
+    def concurrent(*args):
+        raise ConcurrentUpdate("private-conflict")
+
+    monkeypatch.setattr(store, "save", concurrent)
+    with pytest.raises(ConcurrentUpdate):
+        s.decide(decision("conflict", incident_id, "UNDER_REVIEW"))
+    snapshot = collector.snapshot()
+    assert snapshot["counters"] == {
+        "incident.ingest.incomplete": 1, "incident.ingest.committed": 1,
+        "incident.decide.committed": 1, "incident.decide.unchanged": 1,
+        "incident.decide.error": 1, "incident.decide.conflict": 1,
+    }
+    assert snapshot["durations"]["incident.decide"]["count"] == 4
+    assert "private" not in str(snapshot)
