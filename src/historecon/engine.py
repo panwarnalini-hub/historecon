@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None, as_of=None, expected_cadence=None, model_quality=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None, as_of=None, expected_cadence=None, operating_context=None, model_quality=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         if model_quality is not None:
             from .model_quality import ModelQualityPolicy, assess_model_inputs
@@ -144,6 +144,11 @@ class DiagnosticEngine:
             consolidation_summary = {"consolidated_incidents": consolidate_findings(
                 findings, observations, self.config, consolidation
             )}
+        operating_summary = {}
+        if operating_context is not None:
+            from .operating_context import annotate_operating_context
+            operating_summary = {"operating_context": annotate_operating_context(
+                findings, observations, self.config, operating_context)}
         counts = defaultdict(int)
         for finding in findings:
             counts[finding.diagnostic_type] += 1
@@ -167,6 +172,7 @@ class DiagnosticEngine:
                 **pattern_summary,
                 **assessment_summary,
                 **consolidation_summary,
+                **operating_summary,
             },
         )
 
