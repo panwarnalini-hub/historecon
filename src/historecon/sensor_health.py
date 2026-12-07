@@ -22,13 +22,17 @@ class SensorHealthConfig:
     flatline_seconds: float = 86400
     flatline_tolerance: float = 0.0
     min_good_coverage: float = 0.8
+    correlate_overlapping_runs: bool = False
+    minimum_overlap_seconds: float = 0.0
 
     def __post_init__(self):
         for name in ("expected_interval_seconds", "gap_factor", "flatline_seconds",
-                     "flatline_tolerance", "min_good_coverage"):
+                     "flatline_tolerance", "min_good_coverage", "minimum_overlap_seconds"):
             v = getattr(self, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v):
                 raise ValueError(name + " must be finite")
+        if self.minimum_overlap_seconds < 0 or type(self.correlate_overlapping_runs) is not bool:
+            raise ValueError("Invalid overlap settings")
         if self.expected_interval_seconds <= 0 or self.gap_factor < 1:
             raise ValueError("Invalid cadence or gap factor")
         if type(self.min_points) is not int or self.min_points < 2:
@@ -213,6 +217,10 @@ def analyze_sensor_health(observations, config, settings):
                         "low", "PI_OR_INTEGRATION",
                         "Retrieve recorded events and compare process state, compression and independent measurements."
                     ))
+    if settings.correlate_overlapping_runs:
+        from .freshness import correlate_quality_runs
+        findings.extend(correlate_quality_runs(findings, settings.minimum_overlap_seconds))
+        return findings, eligibility
     for timestamps, members in groups.items():
         if len(members) < 2 or len(timestamps) < settings.min_points:
             continue

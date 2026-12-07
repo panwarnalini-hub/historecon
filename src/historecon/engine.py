@@ -19,7 +19,7 @@ class DiagnosticEngine:
     def __init__(self, config: Optional[DiagnosticConfig] = None):
         self.config = config or DiagnosticConfig()
 
-    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None) -> DiagnosticReport:
+    def analyze(self, data, baseline_data=None, *, investigation_profile=None, tag_context=None, sensor_health=None, adaptive=None, contextual=None, multivariate=None, patterns=None, assessment=None, assessment_context=None, consolidation=None, as_of=None, expected_cadence=None) -> DiagnosticReport:
         """Analyze current observations, optionally against an independent historical baseline."""
         observations = normalize_observations(data, require_explicit_provenance=self.config.require_explicit_provenance)
         baseline_observations = normalize_observations(baseline_data, require_explicit_provenance=self.config.require_explicit_provenance) if baseline_data is not None else []
@@ -49,6 +49,11 @@ class DiagnosticEngine:
             health_findings, eligibility = analyze_sensor_health(observations, self.config, sensor_health)
             findings.extend(health_findings)
             health_summary = {"sensor_health_eligibility": eligibility}
+        freshness_summary = {}
+        if as_of is not None or expected_cadence is not None:
+            from .freshness import analyze_freshness
+            fresh_findings, freshness_summary = analyze_freshness(observations, as_of, expected_cadence)
+            findings.extend(fresh_findings)
         for tag, series in by_tag.items():
             findings.extend(self._tag_diagnostics(tag, series))
         if sensor_health is None:
@@ -144,6 +149,7 @@ class DiagnosticEngine:
                 "regression_model_validation": regression_validations,
                 **intelligence_summary,
                 **health_summary,
+                **freshness_summary,
                 **adaptive_summary,
                 **contextual_summary,
                 **multivariate_summary,
